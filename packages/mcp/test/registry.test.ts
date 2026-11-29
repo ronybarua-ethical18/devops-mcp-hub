@@ -5,11 +5,12 @@ import { GithubReadError, HINTS } from "@hub/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod/v4";
 import { INTERNAL_ERROR_TEXT } from "../src/errors.js";
-import { createHubServer, TOOLS_LIST_CACHE_HINT } from "../src/registry.js";
+import { checkDefinitions, createHubServer, TOOLS_LIST_CACHE_HINT } from "../src/registry.js";
 import type { HubResourceTemplate } from "../src/resource.js";
 import { UNTRUSTED_NOTICE } from "../src/result.js";
 import { defineTool, type HubTool } from "../src/tool.js";
 import { connect, lastResultWith, type Connected } from "./helpers/connect.js";
+import { noLimit } from "./helpers/fake-github.js";
 
 interface Ctx {
   orgId: string;
@@ -39,7 +40,11 @@ const ok = (name: string) => fakeTool(name, async () => ({ repo: "acme/api", cou
 
 let open: Connected[] = [];
 async function serve(tools: HubTool<Ctx>[], logError = vi.fn()): Promise<Connected> {
-  const connected = await connect(() => createHubServer({ tools, context, logError }));
+  const definitions = checkDefinitions({ tools });
+  const rateLimit = { limiter: noLimit, scope: context.orgId };
+  const connected = await connect(() =>
+    createHubServer({ definitions, context, logError, rateLimit }),
+  );
   open.push(connected);
   return connected;
 }
@@ -213,9 +218,8 @@ describe("tools/call", () => {
   });
 });
 
-describe("createHubServer definition checks", () => {
-  const make = (tools: HubTool<Ctx>[]) => () =>
-    createHubServer({ tools, context, logError: vi.fn() });
+describe("checkDefinitions", () => {
+  const make = (tools: HubTool<Ctx>[]) => () => checkDefinitions({ tools });
 
   it("rejects bad definitions", () => {
     expect(make([ok("listRepos")])).toThrow(/listRepos/);
@@ -268,7 +272,7 @@ describe("createHubServer definition checks", () => {
       read: async () => ({}),
     });
     const withResources = (resources: HubResourceTemplate<Ctx>[]) => () =>
-      createHubServer({ tools: [ok("github_a")], resources, context, logError: vi.fn() });
+      checkDefinitions({ tools: [ok("github_a")], resources });
 
     expect(withResources([resource("github_loose", z.looseObject({}))])).toThrow(/github_loose/);
     expect(withResources([resource("githubThing", z.object({}))])).toThrow(/githubThing/);
@@ -286,9 +290,9 @@ describe("createHubServer definition checks", () => {
       outputSchema: z.object({ notice: z.string() }),
       read: async () => ({ notice: "x" }),
     };
-    expect(() =>
-      createHubServer({ tools: [], resources: [resource], context, logError: vi.fn() }),
-    ).toThrow(/github_noticed.*notice/);
+    expect(() => checkDefinitions({ tools: [], resources: [resource] })).toThrow(
+      /github_noticed.*notice/,
+    );
   });
 
   it("accepts good definitions", () => {
@@ -317,6 +321,7 @@ describe("@hub/mcp entry", () => {
   it("exports the registry", async () => {
     const entry = await import("../src/index.js");
     expect(entry.createHubServer).toBe(createHubServer);
+    expect(entry.checkDefinitions).toBe(checkDefinitions);
     expect(entry.TOOLS_LIST_CACHE_HINT).toBe(TOOLS_LIST_CACHE_HINT);
     expect(entry.TOOL_NAME_PATTERN).toBeInstanceOf(RegExp);
   });

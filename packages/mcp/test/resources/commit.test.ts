@@ -76,6 +76,17 @@ describe("github://{owner}/{repo}/commits/{sha}", () => {
     expect(other.last.result).toBeUndefined();
   });
 
+  it("a problem only an admin can fix is -32090 on the wire, not -32603", async () => {
+    const { last } = await read(
+      "github://acme/api/commits/abc1234",
+      throwing(new GithubReadError("not_connected", HINTS.not_connected)),
+    );
+    expect(last.error?.code).toBe(-32090);
+    expect(last.error?.message).toBe(
+      `GitHub is not connected (not_connected).\n${HINTS.not_connected}`,
+    );
+  });
+
   it("a branch name as sha is invalid params with the sha hint", async () => {
     const { last } = await read(
       "github://acme/api/commits/main",
