@@ -167,4 +167,21 @@ describe("loadEnv", () => {
       expect(error.message).not.toContain(orgId);
     });
   });
+
+  describe("MCP_ALLOWED_HOSTS", () => {
+    it("defaults to localhost-class hostnames", () => {
+      expect(loadEnv(valid).MCP_ALLOWED_HOSTS).toEqual(["localhost", "127.0.0.1", "[::1]"]);
+    });
+
+    it("splits a comma-separated list and trims each name", () => {
+      const env = loadEnv({ ...valid, MCP_ALLOWED_HOSTS: "hub.example.com, localhost" });
+      expect(env.MCP_ALLOWED_HOSTS).toEqual(["hub.example.com", "localhost"]);
+    });
+
+    it.each(["", ","])("refuses %j", (value) => {
+      expect(failure({ ...valid, MCP_ALLOWED_HOSTS: value }).variables).toEqual([
+        "MCP_ALLOWED_HOSTS",
+      ]);
+    });
+  });
 });
