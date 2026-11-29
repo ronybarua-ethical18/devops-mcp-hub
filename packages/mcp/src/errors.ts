@@ -26,9 +26,9 @@ export const HUB_ERROR_CODES = {
   rateLimited: -32091,
 } as const;
 
-/** Fixed text for a call refused by the hub's per-tool, per-org limit. */
+/** Fixed text for a tool call or resource read refused by the hub's per-tool, per-org limit. */
 export function rateLimitedText(retryAfterSeconds: number): string {
-  return `Too many calls to this tool for your org (rate_limited).\nTry again after retryAfterSeconds. retryAfterSeconds: ${retryAfterSeconds}`;
+  return `Too many calls to this tool or resource for your org (rate_limited).\nTry again after retryAfterSeconds. retryAfterSeconds: ${retryAfterSeconds}`;
 }
 
 /** The text the model sees for any thrown value. Known errors keep their fixed message and hint; anything else is logged and hidden. */

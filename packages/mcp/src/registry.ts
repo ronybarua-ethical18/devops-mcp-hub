@@ -64,9 +64,10 @@ export function checkDefinitions<Ctx>(set: {
   const { tools, resources = [] } = set;
   runChecks(tools, resources);
   // Lists follow registration order, so sorting here makes them deterministic.
+  // Frozen copies of each definition: what was checked is what gets served, even if the caller changes its objects later.
   const definitions: HubDefinitions<Ctx> = Object.freeze({
-    tools: Object.freeze(byName(tools)),
-    resources: Object.freeze(byName(resources)),
+    tools: Object.freeze(byName(tools).map((tool) => Object.freeze({ ...tool }))),
+    resources: Object.freeze(byName(resources).map((resource) => Object.freeze({ ...resource }))),
   });
   checked.add(definitions);
   return definitions;

@@ -102,6 +102,31 @@ describe("per-tool rate limit", () => {
     expect(logError).toHaveBeenCalledTimes(1);
   });
 
+  it("a limiter that throws on a resource read is a fixed -32603 error, logged, and the read never runs", async () => {
+    const broken: RateLimiter = {
+      take: () => {
+        throw new Error("redis://u:pw@h refused");
+      },
+    };
+    const logError = vi.fn();
+    const getCommit = vi.fn(async () => detail);
+    const { client, wire } = await serveTools(
+      [],
+      fakeGithub({ getCommit }),
+      logError,
+      [commitResource],
+      broken,
+    );
+    await client.readResource({ uri: "github://acme/api/commits/abc1234" }).catch(() => undefined);
+
+    const last = wire.at(-1) as { error?: { code: number; message: string } };
+    expect(last.error?.code).toBe(-32603);
+    expect(last.error?.message).toBe(INTERNAL_ERROR_TEXT);
+    expect(JSON.stringify(wire)).not.toContain("redis");
+    expect(getCommit).not.toHaveBeenCalled();
+    expect(logError).toHaveBeenCalledTimes(1);
+  });
+
   it("a limited resource read is a -32091 error with retryAfterSeconds on the wire", async () => {
     const getCommit = vi.fn(async () => detail);
     const { client, wire } = await serveTools(

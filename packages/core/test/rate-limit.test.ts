@@ -43,7 +43,7 @@ describe("createRateLimiter", () => {
     expect(limiter.take("org_1:github_get_commit")).not.toBeNull();
   });
 
-  it("drops ended windows so memory stays bounded", () => {
+  it("drops ended windows once maxKeys is reached", () => {
     const c = clock();
     const limiter = createRateLimiter({ limit: 1, windowMs: 1_000, now: c.now, maxKeys: 10 });
     for (let i = 0; i < 10; i++) limiter.take(`old_${i}`);

@@ -51,5 +51,16 @@ describe("definition checks run once", () => {
     ]);
     expect(Object.isFrozen(definitions)).toBe(true);
     expect(Object.isFrozen(definitions.tools)).toBe(true);
+    for (const tool of definitions.tools) expect(Object.isFrozen(tool), tool.name).toBe(true);
+  });
+
+  it("changing a tool after the check does not change what is served", () => {
+    const [first, ...rest] = hubTools;
+    if (first === undefined) throw new Error("hubTools is empty");
+    const mine = { ...first };
+    const definitions = checkDefinitions({ tools: [mine, ...rest] });
+    mine.inputSchema = z.object({});
+    const served = definitions.tools.find((t) => t.name === first.name);
+    expect(served?.inputSchema).toBe(first.inputSchema);
   });
 });
