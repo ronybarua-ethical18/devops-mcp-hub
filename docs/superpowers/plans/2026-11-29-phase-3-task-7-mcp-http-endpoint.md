@@ -23,7 +23,7 @@ Branch: `3-phase-3-task-7-stateless-mcp-endpoint`. The PR says "Part of #3". No 
 4. **Caller to factory:** `authInfo = { token: "", clientId: "dev", scopes: [], extra: { orgId, userId } }`. The factory reads only `extra.orgId` / `extra.userId`; a request without them throws (fails closed).
 5. **Allowed hosts:** new env `MCP_ALLOWED_HOSTS` (comma-separated hostnames, default `localhost,127.0.0.1,[::1]`), passed as both `allowedHosts` and `allowedOrigins`. The server keeps binding `0.0.0.0`, so the list is what protects it.
 6. **Limits:** body `MCP_MAX_BODY_BYTES = 1_048_576` (1 MiB; this is the `repo`/`sha` length cap #27 relies on). Rate limit `limit: 60, windowMs: 60_000` per tool per org, one in-memory limiter per process.
-7. **GitHub not configured** (`env.GITHUB_APP` unset): only `hub_whoami` is served, and `ctx.github` is a stub whose every method throws `GithubReadError("not_connected", HINTS.not_connected)`. Per-tenant visibility is task 8.
+7. **GitHub not configured** (`env.GITHUB_APP` unset): only `hub_whoami` is served. The `github_commit` resource (`github://{owner}/{repo}/commits/{sha}`) is left out too, on purpose: without the App every read would fail with `not_connected`, just like the hidden GitHub tools, so listing it would only advertise something that can't work. `ctx.github` is a stub whose every method throws `GithubReadError("not_connected", HINTS.not_connected)`. Per-tenant visibility is task 8.
 8. **One Prisma client** per process (`createPrisma(env.DATABASE_URL)`), closed in Fastify's `onClose`. Each request gets `forOrg(prisma, caller.orgId, { master })`.
 
 ## Global Constraints
