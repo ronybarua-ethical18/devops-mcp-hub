@@ -19,10 +19,12 @@ import {
   type ToolContext,
 } from "@hub/mcp";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { UnsupportedProtocolVersionError } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApp, type App } from "../src/app.js";
 import { createLogger } from "../src/logger.js";
 import { createDevAuthenticator, type McpAuthenticator } from "../src/mcp/auth.js";
+import { isClientRejection } from "../src/mcp/http.js";
 
 const caller = { orgId: "11111111-1111-4111-8111-111111111111", userId: "user_1" };
 
@@ -174,12 +176,11 @@ describe("/mcp over Streamable HTTP", () => {
     const result = await c.callTool({ name: "hub_whoami", arguments: {} });
     expect(result.structuredContent).toEqual(caller);
 
-    const spoofed = await c
-      .callTool({ name: "hub_whoami", arguments: { orgId: "other" } })
-      .catch((error: unknown) => error);
-    const failed = spoofed instanceof Error || (spoofed as { isError?: boolean }).isError === true;
-    expect(failed).toBe(true);
-    expect(JSON.stringify(spoofed)).not.toContain('"orgId":"other"');
+    // The strict input schema refuses the extra key: an input-validation error, not some unrelated failure.
+    const spoofed = await c.callTool({ name: "hub_whoami", arguments: { orgId: "other" } });
+    expect(spoofed.isError).toBe(true);
+    expect(textOf(spoofed)).toMatch(/^Input validation error: .*Unrecognized key: "orgId"/);
+    expect(spoofed.structuredContent).toBeUndefined();
   });
 
   it("serves a GitHub tool with structured content", async () => {
@@ -211,17 +212,27 @@ describe("/mcp over Streamable HTTP", () => {
     expect(contextFor).not.toHaveBeenCalled();
   });
 
-  it("refuses a spoofed Host header (DNS rebinding)", async () => {
-    const { port, contextFor } = await start();
+  // Host/Origin run before auth: a refused request never reaches the authenticator.
+  const spyAuthenticator = () => {
+    const authenticate = vi.fn(() => Promise.resolve(caller));
+    return { authenticate, authenticator: { authenticate } satisfies McpAuthenticator };
+  };
+
+  it("refuses a spoofed Host header (DNS rebinding) before authenticating", async () => {
+    const { authenticate, authenticator } = spyAuthenticator();
+    const { port, contextFor } = await start({ authenticator });
     const res = await raw(port, { body: "{}", headers: { host: "evil.example" } });
     expect(res.status).toBe(403);
+    expect(authenticate).not.toHaveBeenCalled();
     expect(contextFor).not.toHaveBeenCalled();
   });
 
-  it("refuses a foreign Origin", async () => {
-    const { port, contextFor } = await start();
+  it("refuses a foreign Origin before authenticating", async () => {
+    const { authenticate, authenticator } = spyAuthenticator();
+    const { port, contextFor } = await start({ authenticator });
     const res = await raw(port, { body: "{}", headers: { origin: "https://evil.example" } });
     expect(res.status).toBe(403);
+    expect(authenticate).not.toHaveBeenCalled();
     expect(contextFor).not.toHaveBeenCalled();
   });
 
@@ -318,6 +329,45 @@ describe("/mcp over Streamable HTTP", () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+
+  it("logs a server failure inside the SDK handler as an error, not as a rejected request", async () => {
+    const secret = `ghs_${"z".repeat(36)}`;
+    const { url, logs, contextFor } = await start();
+    contextFor.mockImplementation(() => {
+      throw new Error(`context failed ${secret}`);
+    });
+    const c = await client(url).catch(() => undefined);
+    await c?.listTools().catch(() => undefined);
+    expect(contextFor).toHaveBeenCalled();
+
+    const records = logs();
+    const failure = records.find((r) => r["level"] === 50 && r["msg"] === "mcp handler error");
+    expect(failure?.["tool"]).toBe("mcp_transport");
+    expect(records.some((r) => r["msg"] === "mcp request rejected")).toBe(false);
+    expect(JSON.stringify(records)).not.toContain(secret);
+  });
+
+  it.each([
+    [
+      "an unsupported version",
+      new UnsupportedProtocolVersionError({ supported: ["2026-07-28"], requested: "2025-06-18" }),
+      true,
+    ],
+    ["a header mismatch", new Error("Rejected inbound request (mcp-name): mismatch"), true],
+    [
+      "a legacy request",
+      new Error("Rejected 2025-era request on a modern-only endpoint (x): y"),
+      true,
+    ],
+    [
+      "a wrong content type",
+      new Error("Unsupported Media Type: Content-Type must be application/json"),
+      true,
+    ],
+    ["an unknown error", new Error("context failed"), false],
+  ])("isClientRejection: %s → %s", (_label, error, expected) => {
+    expect(isClientRejection(error)).toBe(expected);
   });
 
   it("still serves /health", async () => {

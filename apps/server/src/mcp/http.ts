@@ -10,7 +10,12 @@ import {
   type ToolContext,
 } from "@hub/mcp";
 import { createMcpHonoApp } from "@modelcontextprotocol/hono";
-import { createMcpHandler, type McpRequestContext } from "@modelcontextprotocol/server";
+import {
+  createMcpHandler,
+  MissingRequiredClientCapabilityError,
+  UnsupportedProtocolVersionError,
+  type McpRequestContext,
+} from "@modelcontextprotocol/server";
 import type { Hono } from "hono";
 import type { Caller, McpAuthenticator } from "./auth.js";
 
@@ -29,6 +34,25 @@ export interface McpAppDeps {
   logError: LogError;
   /** Requests the SDK refused (legacy era, wrong content type, header mismatch): client mistakes, logged as warnings. */
   logRejected: (error: Error) => void;
+}
+
+// The SDK reports refused requests as plain Errors with these message prefixes (checked in @modelcontextprotocol/server 2.4.0).
+const REJECTION_PREFIXES = [
+  "Rejected inbound request (",
+  "Rejected 2025-era request",
+  "Unsupported Media Type",
+];
+
+/**
+ * True for a request the SDK refused because the client got something wrong. The SDK reports real server
+ * failures (a throwing factory, a crashed exchange) through the same onerror, so anything unknown is a failure.
+ */
+export function isClientRejection(error: Error): boolean {
+  return (
+    error instanceof UnsupportedProtocolVersionError ||
+    error instanceof MissingRequiredClientCapabilityError ||
+    REJECTION_PREFIXES.some((prefix) => error.message.startsWith(prefix))
+  );
 }
 
 export interface McpApp {
@@ -63,7 +87,14 @@ export function createMcpApp(deps: McpAppDeps): McpApp {
       });
     },
     // onerror only reports; tool and resource failures are logged by the registry's own logError.
-    { legacy: "reject", onerror: logRejected },
+    // Client mistakes are warnings; everything else is a server failure and must stay visible at error level.
+    {
+      legacy: "reject",
+      onerror: (error) => {
+        if (isClientRejection(error)) logRejected(error);
+        else logError(error, { tool: "mcp_transport" });
+      },
+    },
   );
 
   // host 0.0.0.0 turns off the localhost-only defaults; the explicit lists below are what protect the server.
