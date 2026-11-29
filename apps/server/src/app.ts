@@ -12,8 +12,8 @@ import { createMcpApp, type McpAppDeps } from "./mcp/http.js";
 
 export interface AppDeps {
   logger: Logger;
-  /** Everything /mcp needs except logError, which buildApp ties to the app's logger. */
-  mcp: Omit<McpAppDeps, "logError">;
+  /** Everything /mcp needs except the log functions, which buildApp ties to the app's logger. */
+  mcp: Omit<McpAppDeps, "logError" | "logRejected">;
   /** Runs after the MCP handler is closed, e.g. to disconnect Prisma. */
   onClose?: () => Promise<void>;
 }
@@ -35,7 +35,10 @@ export function buildApp(deps: AppDeps) {
   const logError: LogError = (error, details) => {
     app.log.error({ err: error, tool: details.tool }, "mcp handler error");
   };
-  const mcp = createMcpApp({ ...deps.mcp, logError });
+  const logRejected = (error: Error) => {
+    app.log.warn({ err: error }, "mcp request rejected");
+  };
+  const mcp = createMcpApp({ ...deps.mcp, logError, logRejected });
   // Keep Node's own Request/Response: the SDK checks for the real classes.
   const listener = getRequestListener(mcp.app.fetch, { overrideGlobalObjects: false });
 

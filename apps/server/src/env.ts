@@ -35,16 +35,20 @@ const port = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().m
 
 const DEFAULT_MCP_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
-// A comma-separated list of hostnames, each trimmed; an empty list is refused.
+// Host/Origin checks compare the request's lowercase hostname, without scheme or port, so entries must be the same shape:
+// a DNS name or IPv4 address, or a bracketed IPv6 address. Anything else could never match and would 403 every request.
+const HOSTNAME = /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*|\[[0-9a-f:.]+\])$/;
+
+// A comma-separated list of hostnames, each trimmed and lowercased; an empty list or a malformed name is refused.
 const hostList = z
   .string()
   .transform((value) =>
     value
       .split(",")
-      .map((name) => name.trim())
+      .map((name) => name.trim().toLowerCase())
       .filter((name) => name !== ""),
   )
-  .refine((names) => names.length > 0);
+  .refine((names) => names.length > 0 && names.every((name) => HOSTNAME.test(name)));
 
 const pemPrivateKey = z
   .string()

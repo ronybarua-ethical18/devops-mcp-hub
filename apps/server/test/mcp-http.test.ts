@@ -245,8 +245,8 @@ describe("/mcp over Streamable HTTP", () => {
     expect(listRepos).not.toHaveBeenCalled();
   });
 
-  it("refuses a legacy (2025) initialize and names the supported version", async () => {
-    const { port } = await start();
+  it("refuses a legacy (2025) initialize, names the supported version and logs it as a warning", async () => {
+    const { port, logs } = await start();
     const res = await raw(port, {
       body: JSON.stringify({
         jsonrpc: "2.0",
@@ -260,6 +260,12 @@ describe("/mcp over Streamable HTTP", () => {
       }),
     });
     expect(res.body).toContain("2026-07-28");
+    // A client mistake is not a server failure: warn, never error, so real failures stay visible.
+    const records = logs();
+    expect(records.some((r) => r["level"] === 40 && r["msg"] === "mcp request rejected")).toBe(
+      true,
+    );
+    expect(records.filter((r) => r["level"] === 50)).toEqual([]);
   });
 
   it("answers 413 to a body over 1 MiB", async () => {

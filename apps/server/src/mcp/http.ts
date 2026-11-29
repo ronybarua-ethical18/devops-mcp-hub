@@ -27,6 +27,8 @@ export interface McpAppDeps {
   /** Hostnames accepted in Host and Origin. */
   allowedHosts: string[];
   logError: LogError;
+  /** Requests the SDK refused (legacy era, wrong content type, header mismatch): client mistakes, logged as warnings. */
+  logRejected: (error: Error) => void;
 }
 
 export interface McpApp {
@@ -47,7 +49,8 @@ function callerFrom(ctx: McpRequestContext): Caller {
 }
 
 export function createMcpApp(deps: McpAppDeps): McpApp {
-  const { definitions, authenticator, contextFor, limiter, allowedHosts, logError } = deps;
+  const { definitions, authenticator, contextFor, limiter, allowedHosts, logError, logRejected } =
+    deps;
 
   const handler = createMcpHandler(
     (ctx) => {
@@ -59,7 +62,8 @@ export function createMcpApp(deps: McpAppDeps): McpApp {
         rateLimit: { limiter, scope: caller.orgId },
       });
     },
-    { legacy: "reject", onerror: (error) => logError(error, { tool: "mcp_transport" }) },
+    // onerror only reports; tool and resource failures are logged by the registry's own logError.
+    { legacy: "reject", onerror: logRejected },
   );
 
   // host 0.0.0.0 turns off the localhost-only defaults; the explicit lists below are what protect the server.
