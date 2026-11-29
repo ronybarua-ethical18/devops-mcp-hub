@@ -4,7 +4,12 @@
 import { GithubReadError, HINTS } from "@hub/core";
 import { describe, expect, it, vi } from "vitest";
 import { ResourceNotFoundError } from "@modelcontextprotocol/server";
-import { INTERNAL_ERROR_TEXT, toErrorResult, toResourceError } from "../src/errors.js";
+import {
+  HUB_ERROR_CODES,
+  INTERNAL_ERROR_TEXT,
+  toErrorResult,
+  toResourceError,
+} from "../src/errors.js";
 
 const textOf = (result: ReturnType<typeof toErrorResult>): string =>
   result.content[0]?.type === "text" ? result.content[0].text : "";
@@ -103,8 +108,40 @@ describe("toErrorResult", () => {
       "github_commit",
       vi.fn(),
     );
-    expect(limited.code).toBe(-32603);
+    expect(limited.code).toBe(HUB_ERROR_CODES.rateLimited);
     expect(limited.message).toContain(HINTS.rate_limited);
+    expect(limited.data).toEqual({ retryAfterSeconds: 30 });
+    const limitedNoWait = toResourceError(
+      new GithubReadError("rate_limited", HINTS.rate_limited_unknown),
+      uri,
+      "github_commit",
+      vi.fn(),
+    );
+    expect(limitedNoWait.code).toBe(HUB_ERROR_CODES.rateLimited);
+    expect(limitedNoWait.data).toBeUndefined();
+
+    // Only an admin can fix these, so they must not read as "the server broke".
+    const adminKinds = [
+      ["not_connected", HINTS.not_connected],
+      ["no_installation", HINTS.no_installation],
+      ["forbidden", HINTS.refused],
+      ["unauthorized", HINTS.refused],
+    ] as const;
+    for (const [kind, hint] of adminKinds) {
+      const admin = toResourceError(new GithubReadError(kind, hint), uri, "github_commit", vi.fn());
+      expect(admin.code, kind).toBe(-32090);
+      expect(admin.message).toContain(`(${kind}).\n${hint}`);
+    }
+
+    for (const kind of ["timeout", "upstream"] as const) {
+      const flaky = toResourceError(
+        new GithubReadError(kind, HINTS.flaky),
+        uri,
+        "github_commit",
+        vi.fn(),
+      );
+      expect(flaky.code, kind).toBe(-32603);
+    }
 
     const logError = vi.fn();
     const hidden = toResourceError(new Error("postgres://u:pw@h"), uri, "github_commit", logError);

@@ -1,11 +1,11 @@
 // Test helper: a fake GitHub read service and a way to serve tools against it over the real SDK client.
 // Any service method a test did not stub rejects, so a tool that calls the wrong method fails loudly.
 
-import type { GithubReadService } from "@hub/core";
+import type { GithubReadService, RateLimiter } from "@hub/core";
 import { afterEach, vi } from "vitest";
 import type { ToolContext } from "../../src/context.js";
 import type { LogError } from "../../src/errors.js";
-import { createHubServer } from "../../src/registry.js";
+import { checkDefinitions, createHubServer } from "../../src/registry.js";
 import type { HubResourceTemplate } from "../../src/resource.js";
 import type { HubTool } from "../../src/tool.js";
 import { connect, type Connected } from "./connect.js";
@@ -21,6 +21,9 @@ export function fakeGithub(overrides: Partial<GithubReadService> = {}): GithubRe
   };
 }
 
+/** A limiter that always allows: tests that are not about rate limits use it. */
+export const noLimit: RateLimiter = { take: () => null };
+
 let open: Connected[] = [];
 afterEach(async () => {
   await Promise.all(open.map((c) => c.client.close()));
@@ -32,9 +35,14 @@ export async function serveTools(
   github: GithubReadService,
   logError: LogError = vi.fn(),
   resources: HubResourceTemplate<ToolContext>[] = [],
+  limiter: RateLimiter = noLimit,
 ): Promise<Connected> {
   const context: ToolContext = { auth: { orgId: "org_1", userId: "user_1" }, github };
-  const connected = await connect(() => createHubServer({ tools, resources, context, logError }));
+  const definitions = checkDefinitions({ tools, resources });
+  const rateLimit = { limiter, scope: context.auth.orgId };
+  const connected = await connect(() =>
+    createHubServer({ definitions, context, logError, rateLimit }),
+  );
   open.push(connected);
   return connected;
 }

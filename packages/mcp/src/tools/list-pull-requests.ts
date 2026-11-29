@@ -8,9 +8,9 @@ import { defineTool } from "../tool.js";
 import type { Assert, Exact } from "./exact.js";
 import { MORE_PAGES } from "./list-repos.js";
 
-// repo stays a plain string so the core answers a bad name with its fix-it hint, not zod's text.
+// repo has no length bounds: the core answers an empty, long or bad name with its fix-it hint, not zod's text.
 const input = z.strictObject({
-  repo: z.string().min(1).max(200),
+  repo: z.string(),
   state: z.enum(["open", "closed", "all"]).optional(),
   limit: z.number().int().min(1).max(50).optional(),
   cursor: z.string().min(1).max(200).optional(),

@@ -1,7 +1,7 @@
-// Builds the hub's MCP server from tool and resource definitions: checks them, lists them in name order, and wraps each handler.
-// The wrappers keep every reply safe: output re-checked against its schema, and errors that never leak internals.
+// Builds the hub's MCP server from tool and resource definitions checked once at startup, listed in name order.
+// The wrappers keep every reply safe: a per-tool, per-org rate limit, output re-checked against its schema, and errors that never leak internals.
 
-import { HUB_NAME } from "@hub/core";
+import { HUB_NAME, type RateLimiter } from "@hub/core";
 import {
   McpServer,
   ProtocolError,
@@ -13,8 +13,10 @@ import {
 } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import {
+  HUB_ERROR_CODES,
   INTERNAL_ERROR_TEXT,
   neverThrows,
+  rateLimitedText,
   toErrorResult,
   toResourceError,
   type LogError,
@@ -32,19 +34,51 @@ const MAX_TOOL_NAME = 64;
 /** Resource reads and the template list differ per tenant too, and access to a repo can be revoked. */
 export const RESOURCES_CACHE_HINT = TOOLS_LIST_CACHE_HINT;
 
+/** A tool and resource set that passed checkDefinitions, sorted by name. Only checkDefinitions makes one. */
+export interface HubDefinitions<Ctx> {
+  readonly tools: readonly HubTool<Ctx>[];
+  readonly resources: readonly HubResourceTemplate<Ctx>[];
+}
+
+/** Sets checkDefinitions returned; createHubServer refuses anything else, so no caller can skip the checks. */
+const checked = new WeakSet<object>();
+
 export interface HubServerOptions<Ctx> {
-  tools: readonly HubTool<Ctx>[];
-  resources?: readonly HubResourceTemplate<Ctx>[];
+  /** From checkDefinitions, called once at startup. */
+  definitions: HubDefinitions<Ctx>;
   /** Built per request by the server from the verified caller; tools get it as ctx. */
   context: Ctx;
   logError: LogError;
+  /** Every tool call and resource read takes `${scope}:${name}` from the limiter. The server sets scope to the caller's org id. */
+  rateLimit: { limiter: RateLimiter; scope: string };
 }
 
-/** A fresh McpServer with the tools and resources registered in name order. Throws on a bad definition. */
+/**
+ * Checks names, input and output schemas once, and returns the set createHubServer takes.
+ * Throws on a bad definition, naming it. Call it at startup, not per request: it converts every schema to JSON Schema.
+ */
+export function checkDefinitions<Ctx>(set: {
+  tools: readonly HubTool<Ctx>[];
+  resources?: readonly HubResourceTemplate<Ctx>[];
+}): HubDefinitions<Ctx> {
+  const { tools, resources = [] } = set;
+  runChecks(tools, resources);
+  // Lists follow registration order, so sorting here makes them deterministic.
+  const definitions: HubDefinitions<Ctx> = Object.freeze({
+    tools: Object.freeze(byName(tools)),
+    resources: Object.freeze(byName(resources)),
+  });
+  checked.add(definitions);
+  return definitions;
+}
+
+/** A fresh McpServer for one request. Does no schema work: the definitions were checked at startup. */
 export function createHubServer<Ctx>(options: HubServerOptions<Ctx>): McpServer {
-  const { tools, context, resources = [] } = options;
+  const { definitions, context, rateLimit } = options;
+  if (!checked.has(definitions)) {
+    throw new Error("createHubServer needs definitions from checkDefinitions, called at startup");
+  }
   const logError = neverThrows(options.logError);
-  checkDefinitions(tools, resources);
 
   const server = new McpServer(
     { name: HUB_NAME, version: "0.0.0" },
@@ -56,8 +90,7 @@ export function createHubServer<Ctx>(options: HubServerOptions<Ctx>): McpServer 
       },
     },
   );
-  // Lists follow registration order, so sorting here makes them deterministic.
-  for (const tool of byName(tools)) {
+  for (const tool of definitions.tools) {
     server.registerTool(
       tool.name,
       {
@@ -68,18 +101,26 @@ export function createHubServer<Ctx>(options: HubServerOptions<Ctx>): McpServer 
         annotations: tool.annotations,
       },
       // The SDK has already validated input against inputSchema; a bad input never gets here.
-      (input: Record<string, unknown>) => runTool(tool, input, context, logError),
+      (input: Record<string, unknown>) => runTool(tool, input, context, logError, rateLimit),
     );
   }
-  for (const resource of byName(resources)) {
+  for (const resource of definitions.resources) {
     server.registerResource(
       resource.name,
       new ResourceTemplate(resource.uriTemplate, { list: undefined }),
       { title: resource.title, description: resource.description, mimeType: "application/json" },
-      (uri, variables) => readResource(resource, uri, variables, context, logError),
+      (uri, variables) => readResource(resource, uri, variables, context, logError, rateLimit),
     );
   }
   return server;
+}
+
+type RateLimit = HubServerOptions<unknown>["rateLimit"];
+
+/** Seconds to wait, or null when the call may go ahead. A limiter that throws is a hub bug and propagates. */
+async function waitFor(rateLimit: RateLimit, name: string): Promise<number | null> {
+  const decision = await rateLimit.limiter.take(`${rateLimit.scope}:${name}`);
+  return decision === null ? null : decision.retryAfterSeconds;
 }
 
 /** Plain < instead of localeCompare: the order must not depend on the machine's locale. Names are unique. */
@@ -93,8 +134,13 @@ async function runTool<Ctx>(
   input: Record<string, unknown>,
   context: Ctx,
   logError: LogError,
+  rateLimit: RateLimit,
 ): Promise<CallToolResult> {
   try {
+    const wait = await waitFor(rateLimit, tool.name);
+    if (wait !== null) {
+      return { content: [{ type: "text", text: rateLimitedText(wait) }], isError: true };
+    }
     const output = await tool.run(input, context);
     const parsed = tool.outputSchema.safeParse(output);
     if (!parsed.success) {
@@ -119,6 +165,7 @@ async function readResource<Ctx>(
   variables: Variables,
   context: Ctx,
   logError: LogError,
+  rateLimit: RateLimit,
 ): Promise<ReadResourceResult> {
   const single: Record<string, string> = {};
   for (const [key, value] of Object.entries(variables)) {
@@ -129,6 +176,17 @@ async function readResource<Ctx>(
       );
     }
     single[key] = value;
+  }
+  let wait: number | null;
+  try {
+    wait = await waitFor(rateLimit, resource.name);
+  } catch (error) {
+    throw toResourceError(error, uri.href, resource.name, logError);
+  }
+  if (wait !== null) {
+    throw new ProtocolError(HUB_ERROR_CODES.rateLimited, rateLimitedText(wait), {
+      retryAfterSeconds: wait,
+    });
   }
   let output: unknown;
   try {
@@ -147,7 +205,7 @@ async function readResource<Ctx>(
   return { contents: [{ uri: uri.href, mimeType: "application/json", text }] };
 }
 
-function checkDefinitions<Ctx>(
+function runChecks<Ctx>(
   tools: readonly HubTool<Ctx>[],
   resources: readonly HubResourceTemplate<Ctx>[],
 ): void {

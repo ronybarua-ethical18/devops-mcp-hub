@@ -15,6 +15,22 @@ export type LogError = (error: unknown, details: { tool: string }) => void;
 export const INTERNAL_ERROR_TEXT =
   "The hub hit an internal error while handling this request.\nTry again later. If it keeps failing, ask an admin to check the hub logs.";
 
+/**
+ * Hub JSON-RPC codes for resource reads, in the implementation-defined range and clear of the SDK's own
+ * (-32002, -32020 to -32022, -32042). -32603 would tell the client the server broke when it did not.
+ */
+export const HUB_ERROR_CODES = {
+  /** An admin must act: connect GitHub, finish the App install, or fix the App's access. */
+  adminActionRequired: -32090,
+  /** Too many calls: the hub's own per-tool limit or GitHub's. data.retryAfterSeconds says how long to wait when known. */
+  rateLimited: -32091,
+} as const;
+
+/** Fixed text for a call refused by the hub's per-tool, per-org limit. */
+export function rateLimitedText(retryAfterSeconds: number): string {
+  return `Too many calls to this tool for your org (rate_limited).\nTry again after retryAfterSeconds. retryAfterSeconds: ${retryAfterSeconds}`;
+}
+
 /** The text the model sees for any thrown value. Known errors keep their fixed message and hint; anything else is logged and hidden. */
 export function errorText(error: unknown, name: string, logError: LogError): string {
   if (error instanceof GithubReadError) {
@@ -52,7 +68,21 @@ export function toResourceError(
     case "not_found":
     case "repo_not_allowed":
       return new ResourceNotFoundError(uri, text);
-    default:
+    case "not_connected":
+    case "no_installation":
+    case "forbidden":
+    case "unauthorized":
+      return new ProtocolError(HUB_ERROR_CODES.adminActionRequired, text);
+    case "rate_limited":
+      return new ProtocolError(
+        HUB_ERROR_CODES.rateLimited,
+        text,
+        error.retryAfterSeconds === undefined
+          ? undefined
+          : { retryAfterSeconds: error.retryAfterSeconds },
+      );
+    case "timeout":
+    case "upstream":
       return new ProtocolError(ProtocolErrorCode.InternalError, text);
   }
 }
