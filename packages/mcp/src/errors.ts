@@ -18,6 +18,7 @@ export const INTERNAL_ERROR_TEXT =
 /**
  * Hub JSON-RPC codes for resource reads, in the implementation-defined range and clear of the SDK's own
  * (-32002, -32020 to -32022, -32042). -32603 would tell the client the server broke when it did not.
+ * Clients branch on these numbers: never renumber or reuse one without a new ADR (see docs/adr/0006-hub-json-rpc-error-codes.md).
  */
 export const HUB_ERROR_CODES = {
   /** An admin must act: connect GitHub, finish the App install, or fix the App's access. */

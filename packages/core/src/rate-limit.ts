@@ -7,7 +7,10 @@ export interface RateLimitOptions {
   windowMs: number;
   /** Test hook for the clock. */
   now?: () => number;
-  /** Past this many keys, ended windows are swept. */
+  /**
+   * Past this many keys, ended windows are swept. A soft bound: windows still running are kept,
+   * so the map can grow past it while many keys are active at once.
+   */
   maxKeys?: number;
 }
 
