@@ -1,4 +1,4 @@
-// Reads and checks the server's environment variables (database URL, master key, GitHub App, port).
+// Reads and checks the server's environment variables (database URL, master key, GitHub App, port, MCP hosts).
 // If anything is missing or wrong the server refuses to start, and it never prints the secret values.
 
 import { parseMasterKey, type MasterKey } from "@hub/db";
@@ -14,6 +14,8 @@ export interface Env {
   GITHUB_APP?: { appId: string; privateKey: string };
   /** Fixed tenant for local development only. Never set in production (Phase 4 adds real auth). */
   DEV_AUTH?: { orgId: string; userId: string };
+  /** Hostnames /mcp accepts in Host and Origin (DNS rebinding protection). */
+  MCP_ALLOWED_HOSTS: string[];
 }
 
 /** Thrown when the environment is invalid. Carries variable names only, never values. */
@@ -30,6 +32,23 @@ export class EnvError extends Error {
 }
 
 const port = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(65535));
+
+const DEFAULT_MCP_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+
+// Host/Origin checks compare the request's lowercase hostname, without scheme or port, so entries must be the same shape:
+// a DNS name or IPv4 address, or a bracketed IPv6 address. Anything else could never match and would 403 every request.
+const HOSTNAME = /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*|\[[0-9a-f:.]+\])$/;
+
+// A comma-separated list of hostnames, each trimmed and lowercased; an empty list or a malformed name is refused.
+const hostList = z
+  .string()
+  .transform((value) =>
+    value
+      .split(",")
+      .map((name) => name.trim().toLowerCase())
+      .filter((name) => name !== ""),
+  )
+  .refine((names) => names.length > 0 && names.every((name) => HOSTNAME.test(name)));
 
 const pemPrivateKey = z
   .string()
@@ -59,6 +78,7 @@ const schema = z
     GITHUB_APP_PRIVATE_KEY: pemPrivateKey.optional(),
     DEV_AUTH_ORG_ID: z.uuid().optional(),
     DEV_AUTH_USER_ID: z.uuid().optional(),
+    MCP_ALLOWED_HOSTS: hostList.optional(),
   })
   .superRefine((value, ctx) => {
     // Each group is all-or-nothing: name the missing variable, never a value.
@@ -106,9 +126,15 @@ export function loadEnv(source: Record<string, string | undefined>): Env {
     GITHUB_APP_PRIVATE_KEY,
     DEV_AUTH_ORG_ID,
     DEV_AUTH_USER_ID,
+    MCP_ALLOWED_HOSTS,
     ...rest
   } = result.data;
-  const env: Env = { ...rest, NODE_ENV: NODE_ENV ?? "development", PORT: PORT ?? 4000 };
+  const env: Env = {
+    ...rest,
+    NODE_ENV: NODE_ENV ?? "development",
+    PORT: PORT ?? 4000,
+    MCP_ALLOWED_HOSTS: MCP_ALLOWED_HOSTS ?? DEFAULT_MCP_HOSTS,
+  };
   if (GITHUB_APP_ID !== undefined && GITHUB_APP_PRIVATE_KEY !== undefined) {
     env.GITHUB_APP = { appId: GITHUB_APP_ID, privateKey: GITHUB_APP_PRIVATE_KEY };
   }

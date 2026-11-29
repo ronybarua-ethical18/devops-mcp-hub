@@ -167,4 +167,33 @@ describe("loadEnv", () => {
       expect(error.message).not.toContain(orgId);
     });
   });
+
+  describe("MCP_ALLOWED_HOSTS", () => {
+    it("defaults to localhost-class hostnames", () => {
+      expect(loadEnv(valid).MCP_ALLOWED_HOSTS).toEqual(["localhost", "127.0.0.1", "[::1]"]);
+    });
+
+    it("splits a comma-separated list and trims each name", () => {
+      const env = loadEnv({ ...valid, MCP_ALLOWED_HOSTS: "hub.example.com, localhost" });
+      expect(env.MCP_ALLOWED_HOSTS).toEqual(["hub.example.com", "localhost"]);
+    });
+
+    it("lowercases names, since Host matching compares lowercase hostnames", () => {
+      const env = loadEnv({ ...valid, MCP_ALLOWED_HOSTS: "Hub.Example.com,[::1]" });
+      expect(env.MCP_ALLOWED_HOSTS).toEqual(["hub.example.com", "[::1]"]);
+    });
+
+    it.each([
+      "",
+      ",",
+      "hub.example.com:443",
+      "https://hub.example.com",
+      "hub.example.com/mcp",
+      "[::1]:4000",
+    ])("refuses %j", (value) => {
+      expect(failure({ ...valid, MCP_ALLOWED_HOSTS: value }).variables).toEqual([
+        "MCP_ALLOWED_HOSTS",
+      ]);
+    });
+  });
 });
