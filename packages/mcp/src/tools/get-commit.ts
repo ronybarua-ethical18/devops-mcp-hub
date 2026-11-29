@@ -7,10 +7,10 @@ import type { ToolContext } from "../context.js";
 import { defineTool } from "../tool.js";
 import type { Assert, Exact } from "./exact.js";
 
-// repo has no length bounds and sha stays a plain string, so the core answers bad values with its fix-it hints.
+// repo and sha have no length bounds, so the core answers empty, long or bad values with its fix-it hints.
 const input = z.strictObject({
   repo: z.string(),
-  sha: z.string().min(1).max(64),
+  sha: z.string(),
 });
 export const commitOutputSchema = z.object({
   repo: z.string(),
