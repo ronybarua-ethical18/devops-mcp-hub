@@ -63,7 +63,7 @@ export interface McpApp {
   close: () => Promise<void>;
   /** Tells the org's open listen streams that its tool and resource lists changed (e.g. a provider was connected). */
   providersChanged: (orgId: string) => void;
-  /** Ends every open listen stream and refuses new ones; calls in flight are left to finish. For shutdown. */
+  /** Ends every open listen stream, and any opened later ends at once; calls in flight are left to finish. For shutdown. */
   endListenStreams: () => void;
 }
 
