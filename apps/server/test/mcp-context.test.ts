@@ -1,12 +1,21 @@
-// Tests for the /mcp caller and per-request tool context: the dev stub always returns its fixed caller,
-// and without a GitHub App every GitHub call fails with "not connected" instead of reaching Prisma or GitHub.
+// Tests for the /mcp caller, per-request tool context and visible-provider lookup: the dev stub returns its fixed caller,
+// without a GitHub App every GitHub call fails with "not connected", and an org sees only connected, reachable providers.
 
 import { randomBytes } from "node:crypto";
 import { GithubReadError } from "@hub/core";
-import { parseMasterKey, type PrismaClient } from "@hub/db";
-import { describe, expect, it } from "vitest";
+import {
+  parseMasterKey,
+  type ActiveIntegration,
+  type PrismaClient,
+  type ProviderName,
+} from "@hub/db";
+import { describe, expect, it, vi } from "vitest";
 import { createDevAuthenticator } from "../src/mcp/auth.js";
-import { createContextFactory, unconfiguredGithub } from "../src/mcp/context.js";
+import {
+  createContextFactory,
+  createProvidersLookup,
+  unconfiguredGithub,
+} from "../src/mcp/context.js";
 
 const caller = { orgId: "11111111-1111-4111-8111-111111111111", userId: "user_1" };
 const master = parseMasterKey(randomBytes(32).toString("base64"));
@@ -47,5 +56,38 @@ describe("createContextFactory", () => {
     const context = createContextFactory({ prisma, master, github: undefined })(caller);
     expect(context.github).toBe(unconfiguredGithub);
     expect(context.auth).toEqual(caller);
+  });
+});
+
+describe("createProvidersLookup", () => {
+  const orgWith = (providers: ProviderName[]) => {
+    const rows: ActiveIntegration[] = providers.map((provider, i) => ({
+      id: `i${i}`,
+      provider,
+      externalAccountId: "1",
+    }));
+    return vi.fn((_orgId: string) => ({ listActive: async () => rows }));
+  };
+
+  it("with nothing reachable returns no providers and never looks up the org", async () => {
+    const integrationsFor = orgWith(["github"]);
+    const lookup = createProvidersLookup({ integrationsFor, reachable: new Set() });
+    await expect(lookup(caller)).resolves.toEqual(new Set());
+    expect(integrationsFor).not.toHaveBeenCalled();
+  });
+
+  it("returns connected providers the server can reach, for the caller's org", async () => {
+    const integrationsFor = orgWith(["github", "vercel"]);
+    const lookup = createProvidersLookup({ integrationsFor, reachable: new Set(["github"]) });
+    await expect(lookup(caller)).resolves.toEqual(new Set(["github"]));
+    expect(integrationsFor).toHaveBeenCalledWith(caller.orgId);
+  });
+
+  it("an org with nothing connected sees no providers", async () => {
+    const lookup = createProvidersLookup({
+      integrationsFor: orgWith([]),
+      reachable: new Set(["github"]),
+    });
+    await expect(lookup(caller)).resolves.toEqual(new Set());
   });
 });

@@ -1,5 +1,5 @@
-// The /mcp endpoint as a Hono app: Host/Origin checks and a body limit first, then the caller, then a fresh hub MCP server per request.
-// Spec 2026-07-28 only (legacy traffic is refused); the tool definitions were checked once at startup.
+// The /mcp endpoint as a Hono app: Host/Origin checks and a body limit first, then the caller, then a fresh hub MCP server
+// per request showing only the org's visible providers. Listen streams hear only their own org's change events (spec 2026-07-28 only).
 
 import type { RateLimiter } from "@hub/core";
 import {
@@ -18,6 +18,7 @@ import {
 } from "@modelcontextprotocol/server";
 import type { Hono } from "hono";
 import type { Caller, McpAuthenticator } from "./auth.js";
+import { createOrgEventBus } from "./org-bus.js";
 
 /** 1 MiB. MCP requests are small; this is also the only length cap on free-text tool inputs such as repo. */
 export const MCP_MAX_BODY_BYTES = 1_048_576;
@@ -28,6 +29,8 @@ export interface McpAppDeps {
   /** Unset means no way to authenticate is configured: every request gets 401. */
   authenticator: McpAuthenticator | undefined;
   contextFor: (caller: Caller) => ToolContext;
+  /** Providers whose tools the caller's org may see; hub_* tools are always shown. Rejecting fails the request. */
+  providersFor: (caller: Caller) => Promise<ReadonlySet<string>>;
   limiter: RateLimiter;
   /** Hostnames accepted in Host and Origin. */
   allowedHosts: string[];
@@ -58,6 +61,19 @@ export function isClientRejection(error: Error): boolean {
 export interface McpApp {
   app: Hono;
   close: () => Promise<void>;
+  /** Tells the org's open listen streams that its tool and resource lists changed (e.g. a provider was connected). */
+  providersChanged: (orgId: string) => void;
+  /** Ends every open listen stream and refuses new ones; calls in flight are left to finish. For shutdown. */
+  endListenStreams: () => void;
+}
+
+/** A listen stream lives until its request's signal aborts; this ties that signal to shutdown too. */
+function isListen(body: unknown): boolean {
+  return (
+    typeof body === "object" &&
+    body !== null &&
+    (body as { method?: unknown }).method === "subscriptions/listen"
+  );
 }
 
 const UNAUTHENTICATED = { error: "unauthenticated" } as const;
@@ -73,23 +89,39 @@ function callerFrom(ctx: McpRequestContext): Caller {
 }
 
 export function createMcpApp(deps: McpAppDeps): McpApp {
-  const { definitions, authenticator, contextFor, limiter, allowedHosts, logError, logRejected } =
-    deps;
+  const {
+    definitions,
+    authenticator,
+    contextFor,
+    providersFor,
+    limiter,
+    allowedHosts,
+    logError,
+    logRejected,
+  } = deps;
+
+  // The SDK's default bus would deliver one org's change events to every org's listen streams.
+  const bus = createOrgEventBus((error) => logError(error, { tool: "mcp_listen" }));
+  const shutdown = new AbortController();
 
   const handler = createMcpHandler(
-    (ctx) => {
+    // Also runs for subscriptions/listen, where the SDK only reads the capabilities and closes the server.
+    async (ctx) => {
       const caller = callerFrom(ctx);
+      const providers = await providersFor(caller);
       return createHubServer({
         definitions,
         context: contextFor(caller),
         logError,
         rateLimit: { limiter, scope: caller.orgId },
+        providers,
       });
     },
     // onerror only reports; tool and resource failures are logged by the registry's own logError.
     // Client mistakes are warnings; everything else is a server failure and must stay visible at error level.
     {
       legacy: "reject",
+      bus,
       onerror: (error) => {
         if (isClientRejection(error)) logRejected(error);
         else logError(error, { tool: "mcp_transport" });
@@ -120,16 +152,35 @@ export function createMcpApp(deps: McpAppDeps): McpApp {
     if (caller === null) return c.json(UNAUTHENTICATED, 401);
     // createMcpHonoApp stores the parsed JSON body under "parsedBody"; its Hono type does not declare it.
     const parsedBody: unknown = (c.var as Record<string, unknown>)["parsedBody"];
-    return handler.fetch(c.req.raw, {
-      parsedBody,
-      authInfo: {
-        token: "",
-        clientId: caller.userId,
-        scopes: [],
-        extra: { orgId: caller.orgId, userId: caller.userId },
-      },
-    });
+    // The org in scope is what a listen stream opened by this request is filed under.
+    // A copy without the body (the SDK uses parsedBody) whose signal also aborts on shutdown.
+    const request = isListen(parsedBody)
+      ? new Request(c.req.raw.url, {
+          method: c.req.raw.method,
+          headers: c.req.raw.headers,
+          signal: AbortSignal.any([c.req.raw.signal, shutdown.signal]),
+        })
+      : c.req.raw;
+    return bus.runAs(caller.orgId, () =>
+      handler.fetch(request, {
+        parsedBody,
+        authInfo: {
+          token: "",
+          clientId: caller.userId,
+          scopes: [],
+          extra: { orgId: caller.orgId, userId: caller.userId },
+        },
+      }),
+    );
   });
 
-  return { app, close: () => handler.close() };
+  return {
+    app,
+    close: () => handler.close(),
+    providersChanged: (orgId) => {
+      bus.publishTo(orgId, { kind: "tools_list_changed" });
+      bus.publishTo(orgId, { kind: "resources_list_changed" });
+    },
+    endListenStreams: () => shutdown.abort(),
+  };
 }

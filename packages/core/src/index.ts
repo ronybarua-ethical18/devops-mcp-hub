@@ -4,6 +4,7 @@
 export const HUB_NAME = "devops-mcp-hub";
 
 export * from "./github/index.js";
+export { listConnectedProviders } from "./providers.js";
 export { createRateLimiter } from "./rate-limit.js";
 export type {
   MemoryRateLimiter,

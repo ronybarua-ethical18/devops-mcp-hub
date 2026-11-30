@@ -7,7 +7,7 @@ import { checkDefinitions, createHubServer, type HubDefinitions } from "../src/r
 import { hubResources } from "../src/resources/commit.js";
 import type { ToolContext } from "../src/context.js";
 import { hubTools } from "../src/tools/index.js";
-import { fakeGithub, noLimit } from "./helpers/fake-github.js";
+import { fakeGithub, GITHUB, noLimit } from "./helpers/fake-github.js";
 
 // Count calls to zod's JSON Schema conversion, which is the costly part of the checks.
 vi.mock("zod/v4", async (importOriginal) => {
@@ -21,6 +21,7 @@ const options = (definitions: HubDefinitions<ToolContext>) => ({
   context,
   logError: vi.fn(),
   rateLimit: { limiter: noLimit, scope: "org_1" },
+  providers: GITHUB,
 });
 
 describe("definition checks run once", () => {

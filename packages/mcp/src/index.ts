@@ -17,6 +17,8 @@ export type { LogError } from "./errors.js";
 export {
   checkDefinitions,
   createHubServer,
+  HUB_PROVIDER,
+  providerOf,
   RESOURCES_CACHE_HINT,
   TOOL_NAME_PATTERN,
   TOOLS_LIST_CACHE_HINT,

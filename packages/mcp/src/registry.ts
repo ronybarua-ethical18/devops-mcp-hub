@@ -1,4 +1,5 @@
-// Builds the hub's MCP server from tool and resource definitions checked once at startup, listed in name order.
+// Builds the hub's MCP server from tool and resource definitions checked once at startup, listed in name order,
+// keeping only hub_* and the definitions of providers the caller's org may see.
 // The wrappers keep every reply safe: a per-tool, per-org rate limit, output re-checked against its schema, and errors that never leak internals.
 
 import { HUB_NAME, type RateLimiter } from "@hub/core";
@@ -31,6 +32,14 @@ export const TOOLS_LIST_CACHE_HINT = { ttlMs: 60_000, cacheScope: "private" } as
 export const TOOL_NAME_PATTERN =
   /^(hub|github|vercel|sentry|postgres)_[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
 const MAX_TOOL_NAME = 64;
+/** The hub's own tools: always visible, whatever the org has connected. */
+export const HUB_PROVIDER = "hub";
+
+/** The provider a tool or resource belongs to: its name's prefix, which TOOL_NAME_PATTERN requires. */
+export function providerOf(name: string): string {
+  const end = name.indexOf("_");
+  return end === -1 ? name : name.slice(0, end);
+}
 /** Resource reads and the template list differ per tenant too, and access to a repo can be revoked. */
 export const RESOURCES_CACHE_HINT = TOOLS_LIST_CACHE_HINT;
 
@@ -51,6 +60,8 @@ export interface HubServerOptions<Ctx> {
   logError: LogError;
   /** Every tool call and resource read takes `${scope}:${name}` from the limiter. The server sets scope to the caller's org id. */
   rateLimit: { limiter: RateLimiter; scope: string };
+  /** Providers the caller's org may see. Definitions of any other provider are not registered; hub_* always are. */
+  providers: ReadonlySet<string>;
 }
 
 /**
@@ -75,7 +86,7 @@ export function checkDefinitions<Ctx>(set: {
 
 /** A fresh McpServer for one request. Does no schema work: the definitions were checked at startup. */
 export function createHubServer<Ctx>(options: HubServerOptions<Ctx>): McpServer {
-  const { definitions, context, rateLimit } = options;
+  const { definitions, context, rateLimit, providers } = options;
   if (!checked.has(definitions)) {
     throw new Error("createHubServer needs definitions from checkDefinitions, called at startup");
   }
@@ -91,7 +102,12 @@ export function createHubServer<Ctx>(options: HubServerOptions<Ctx>): McpServer 
       },
     },
   );
-  for (const tool of definitions.tools) {
+  const visible = (name: string) => {
+    const provider = providerOf(name);
+    return provider === HUB_PROVIDER || providers.has(provider);
+  };
+  // A hidden tool is not registered at all: listing omits it and a call gets the SDK's "Tool ... not found".
+  for (const tool of definitions.tools.filter((t) => visible(t.name))) {
     server.registerTool(
       tool.name,
       {
@@ -105,7 +121,7 @@ export function createHubServer<Ctx>(options: HubServerOptions<Ctx>): McpServer 
       (input: Record<string, unknown>) => runTool(tool, input, context, logError, rateLimit),
     );
   }
-  for (const resource of definitions.resources) {
+  for (const resource of definitions.resources.filter((r) => visible(r.name))) {
     server.registerResource(
       resource.name,
       new ResourceTemplate(resource.uriTemplate, { list: undefined }),

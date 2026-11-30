@@ -2,14 +2,14 @@
 // Tool definitions are checked here at startup; each /mcp request then gets a fresh MCP server scoped to the caller's org.
 
 import { createRateLimiter } from "@hub/core";
-import { createPrisma } from "@hub/db";
+import { createPrisma, forOrg, type ProviderName } from "@hub/db";
 import { createGithubClient, createInstallationTokenProvider } from "@hub/integrations";
 import { checkDefinitions, hubResources, hubTools } from "@hub/mcp";
 import { buildApp } from "./app.js";
 import { EnvError, loadEnv, type Env } from "./env.js";
 import { createLogger } from "./logger.js";
 import { createDevAuthenticator } from "./mcp/auth.js";
-import { createContextFactory } from "./mcp/context.js";
+import { createContextFactory, createProvidersLookup } from "./mcp/context.js";
 
 /** Per tool, per org, per process. A client in a loop cannot use up the org's shared GitHub quota. */
 const RATE_LIMIT = { limit: 60, windowMs: 60_000 };
@@ -34,11 +34,10 @@ const github =
     ? undefined
     : createGithubClient({ tokens: createInstallationTokenProvider(env.GITHUB_APP) });
 
-// Without a GitHub App only the hub's own tools are served (per-tenant visibility comes in task 8).
-const definitions =
-  github === undefined
-    ? checkDefinitions({ tools: hubTools.filter((tool) => tool.name.startsWith("hub_")) })
-    : checkDefinitions({ tools: hubTools, resources: hubResources });
+const definitions = checkDefinitions({ tools: hubTools, resources: hubResources });
+// Each request shows hub_* plus the providers the org has connected and this server can reach.
+// Without a GitHub App, GitHub is unreachable, so its tools and the commit resource are never shown.
+const reachable: ReadonlySet<ProviderName> = new Set(github === undefined ? [] : ["github"]);
 
 const app = buildApp({
   logger,
@@ -47,6 +46,11 @@ const app = buildApp({
     // Real token verification is issue #4. Until then /mcp works only with dev auth, and answers 401 otherwise.
     authenticator: env.DEV_AUTH === undefined ? undefined : createDevAuthenticator(env.DEV_AUTH),
     contextFor: createContextFactory({ prisma, master: env.HUB_MASTER_KEY, github }),
+    providersFor: createProvidersLookup({
+      integrationsFor: (orgId) =>
+        forOrg(prisma, orgId, { master: env.HUB_MASTER_KEY }).integrations,
+      reachable,
+    }),
     limiter: createRateLimiter(RATE_LIMIT),
     allowedHosts: env.MCP_ALLOWED_HOSTS,
   },
