@@ -10,7 +10,7 @@ import { commitResource } from "../src/resources/commit.js";
 import { getCommitTool } from "../src/tools/get-commit.js";
 import { whoamiTool } from "../src/tools/whoami.js";
 import { connect } from "./helpers/connect.js";
-import { fakeGithub, serveTools, textOf } from "./helpers/fake-github.js";
+import { fakeGithub, GITHUB, serveTools, textOf } from "./helpers/fake-github.js";
 
 const detail: CommitDetail = {
   repo: "acme/api",
@@ -68,7 +68,9 @@ describe("per-tool rate limit", () => {
       const context: ToolContext = { auth: { orgId, userId: "u" }, github: fakeGithub() };
       const definitions = checkDefinitions({ tools: [whoamiTool] });
       const rateLimit = { limiter, scope: orgId };
-      return connect(() => createHubServer({ definitions, context, logError: vi.fn(), rateLimit }));
+      return connect(() =>
+        createHubServer({ definitions, context, logError: vi.fn(), rateLimit, providers: GITHUB }),
+      );
     };
     const org1 = await serveOrg("org_1");
     const org2 = await serveOrg("org_2");

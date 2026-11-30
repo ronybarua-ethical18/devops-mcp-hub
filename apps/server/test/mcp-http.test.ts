@@ -54,6 +54,7 @@ function fakeGithub(overrides: Partial<GithubReadService> = {}): GithubReadServi
 
 interface Setup {
   authenticator?: McpAuthenticator | undefined;
+  providersFor?: (c: { orgId: string; userId: string }) => Promise<ReadonlySet<string>>;
   github?: GithubReadService;
   limiter?: RateLimiter;
 }
@@ -63,6 +64,7 @@ interface Running {
   url: string;
   port: number;
   contextFor: ReturnType<typeof vi.fn>;
+  providersFor: ReturnType<typeof vi.fn>;
   logs: () => Array<Record<string, unknown>>;
 }
 
@@ -85,6 +87,7 @@ async function start(setup: Setup = {}): Promise<Running> {
     auth: c,
     github,
   }));
+  const providersFor = vi.fn(setup.providersFor ?? (async () => new Set(["github"])));
   const app = buildApp({
     logger: createLogger({ level: "info" }, sink),
     mcp: {
@@ -92,6 +95,7 @@ async function start(setup: Setup = {}): Promise<Running> {
       authenticator:
         "authenticator" in setup ? setup.authenticator : createDevAuthenticator(caller),
       contextFor,
+      providersFor,
       limiter: setup.limiter ?? createRateLimiter({ limit: 1000, windowMs: 60_000 }),
       allowedHosts: ["localhost", "127.0.0.1"],
     },
@@ -104,6 +108,7 @@ async function start(setup: Setup = {}): Promise<Running> {
     port,
     url: `http://127.0.0.1:${port}/mcp`,
     contextFor,
+    providersFor,
     logs: () =>
       lines
         .join("")
@@ -375,5 +380,172 @@ describe("/mcp over Streamable HTTP", () => {
     const res = await app.inject({ method: "GET", url: "/health" });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ status: "ok" });
+  });
+});
+
+describe("per-tenant visibility and toolsListChanged", () => {
+  const orgA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const orgB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+  /** Picks the org from a test header, so one server can serve two tenants. */
+  const headerAuthenticator: McpAuthenticator = {
+    authenticate: async (request) => {
+      const orgId = request.headers.get("x-test-org");
+      return orgId === null ? null : { orgId, userId: "user_1" };
+    },
+  };
+  const asOrg =
+    (orgId: string): typeof fetch =>
+    (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("x-test-org", orgId);
+      return fetch(input, { ...init, headers });
+    };
+
+  /** Org A has GitHub connected, org B has nothing until a test flips it. */
+  function tenants() {
+    const connected = new Map<string, ReadonlySet<string>>([
+      [orgA, new Set(["github"])],
+      [orgB, new Set()],
+    ]);
+    const providersFor = async (c: { orgId: string }) => connected.get(c.orgId) ?? new Set();
+    return { connected, providersFor };
+  }
+
+  /** Resolves on the n-th toolsListChanged this client hears; count() says how many so far. */
+  function onToolsChanged(c: Client) {
+    let heard = 0;
+    const waiters: Array<{ n: number; resolve: () => void }> = [];
+    c.setNotificationHandler("notifications/tools/list_changed", () => {
+      heard += 1;
+      for (const w of waiters.filter((w) => w.n <= heard)) w.resolve();
+    });
+    return {
+      count: () => heard,
+      nth: (n: number) => new Promise<void>((resolve) => waiters.push({ n, resolve })),
+    };
+  }
+
+  it("each org lists only hub tools plus its connected providers' tools", async () => {
+    const { providersFor } = tenants();
+    const { url } = await start({ authenticator: headerAuthenticator, providersFor });
+    const a = await client(url, asOrg(orgA));
+    const b = await client(url, asOrg(orgB));
+    expect((await a.listTools()).tools.map((t) => t.name)).toEqual([
+      "github_get_commit",
+      "github_list_pull_requests",
+      "github_list_repos",
+      "hub_whoami",
+    ]);
+    expect((await b.listTools()).tools.map((t) => t.name)).toEqual(["hub_whoami"]);
+    expect((await b.listResourceTemplates()).resourceTemplates).toEqual([]);
+  });
+
+  it("a hidden tool called anyway is JSON-RPC -32602 and never reaches the service", async () => {
+    const { providersFor } = tenants();
+    const listRepos = vi.fn(async () => ({ items: [], nextCursor: null }));
+    const { url } = await start({
+      authenticator: headerAuthenticator,
+      providersFor,
+      github: fakeGithub({ listRepos }),
+    });
+    const b = await client(url, asOrg(orgB));
+    const error: unknown = await b
+      .callTool({ name: "github_list_repos", arguments: {} })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: -32602 });
+    expect(String((error as Error).message)).toContain("Tool github_list_repos not found");
+    expect(listRepos).not.toHaveBeenCalled();
+  });
+
+  it("providersChanged reaches only that org's listen streams, and the next list shows the change", async () => {
+    const { connected, providersFor } = tenants();
+    const { url, app } = await start({ authenticator: headerAuthenticator, providersFor });
+    const a = await client(url, asOrg(orgA));
+    const b = await client(url, asOrg(orgB));
+    const heardA = onToolsChanged(a);
+    const heardB = onToolsChanged(b);
+    const subA = await a.listen({ toolsListChanged: true });
+    const subB = await b.listen({ toolsListChanged: true });
+    expect(subA.honoredFilter).toEqual({ toolsListChanged: true });
+    expect(subB.honoredFilter).toEqual({ toolsListChanged: true });
+
+    connected.set(orgB, new Set(["github"]));
+    app.mcpProvidersChanged(orgA);
+    app.mcpProvidersChanged(orgB);
+    await Promise.all([heardA.nth(1), heardB.nth(1)]);
+    expect((await b.listTools()).tools).toHaveLength(4);
+
+    // Closing ends each stream after the frames already queued on it, so once both streams are closed every
+    // notice they carried has been dispatched: the counts are final, and a leaked event would make B's 2.
+    await app.close();
+    await Promise.all([subA.closed, subB.closed]);
+    expect(heardA.count()).toBe(1);
+    expect(heardB.count()).toBe(1);
+  });
+
+  it("lets a tool call that is in flight finish when the app shuts down", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let entered: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => (entered = resolve));
+    const listRepos = vi.fn(async () => {
+      entered();
+      await gate;
+      return { items: [{ repo: "acme/api", projectId: "p1" }], nextCursor: null };
+    });
+    const { url, app } = await start({ github: fakeGithub({ listRepos }) });
+    const c = await client(url);
+    const call = c.callTool({ name: "github_list_repos", arguments: {} });
+    await started;
+    const closing = app.close();
+    // Hold the call until shutdown has run its hooks, so a hook that tears down in-flight calls would hit it.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    release();
+    const result = await call;
+    await closing;
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toEqual({
+      items: [{ repo: "acme/api", projectId: "p1" }],
+      nextCursor: null,
+    });
+  });
+
+  it("shuts down promptly while a client still has a listen stream open", async () => {
+    const { url, app } = await start();
+    const c = await client(url);
+    await c.listen({ toolsListChanged: true });
+    const started = Date.now();
+    await app.close();
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it("answers an unauthenticated subscriptions/listen with 401 and never looks up providers", async () => {
+    const { port, providersFor } = await start({ authenticator: undefined });
+    const listen = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "subscriptions/listen",
+      params: { notifications: { toolsListChanged: true } },
+    };
+    const res = await raw(port, { body: JSON.stringify(listen) });
+    expect(res.status).toBe(401);
+    expect(providersFor).not.toHaveBeenCalled();
+  });
+
+  it("a failing provider lookup fails the request, logged as a server error without secrets", async () => {
+    const secret = `ghs_${"q".repeat(36)}`;
+    const { url, logs, providersFor } = await start({
+      providersFor: () => Promise.reject(new Error(`db down ${secret}`)),
+    });
+    const c = await client(url).catch(() => undefined);
+    const listed = await c?.listTools().catch(() => undefined);
+    expect(listed).toBeUndefined();
+    expect(providersFor).toHaveBeenCalled();
+
+    const records = logs();
+    const failure = records.find((r) => r["level"] === 50 && r["msg"] === "mcp handler error");
+    expect(failure?.["tool"]).toBe("mcp_transport");
+    expect(JSON.stringify(records)).not.toContain(secret);
   });
 });

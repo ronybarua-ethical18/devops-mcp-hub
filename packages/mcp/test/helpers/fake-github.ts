@@ -21,6 +21,9 @@ export function fakeGithub(overrides: Partial<GithubReadService> = {}): GithubRe
   };
 }
 
+/** The visible-provider set for tests that are not about visibility: every GitHub tool and resource is served. */
+export const GITHUB: ReadonlySet<string> = new Set(["github"]);
+
 /** A limiter that always allows: tests that are not about rate limits use it. */
 export const noLimit: RateLimiter = { take: () => null };
 
@@ -41,7 +44,7 @@ export async function serveTools(
   const definitions = checkDefinitions({ tools, resources });
   const rateLimit = { limiter, scope: context.auth.orgId };
   const connected = await connect(() =>
-    createHubServer({ definitions, context, logError, rateLimit }),
+    createHubServer({ definitions, context, logError, rateLimit, providers: GITHUB }),
   );
   open.push(connected);
   return connected;

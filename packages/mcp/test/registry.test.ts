@@ -1,11 +1,17 @@
 // Wire tests for createHubServer: a real SDK client talks to the registry in-process.
-// They pin the tools/list order and cache hint, the two-line results, and that errors never leak internals.
+// They pin the tools/list order and cache hint, the two-line results, per-provider visibility, and that errors never leak internals.
 
 import { GithubReadError, HINTS } from "@hub/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod/v4";
 import { INTERNAL_ERROR_TEXT } from "../src/errors.js";
-import { checkDefinitions, createHubServer, TOOLS_LIST_CACHE_HINT } from "../src/registry.js";
+import {
+  checkDefinitions,
+  createHubServer,
+  HUB_PROVIDER,
+  providerOf,
+  TOOLS_LIST_CACHE_HINT,
+} from "../src/registry.js";
 import type { HubResourceTemplate } from "../src/resource.js";
 import { UNTRUSTED_NOTICE } from "../src/result.js";
 import { defineTool, type HubTool } from "../src/tool.js";
@@ -39,11 +45,16 @@ function fakeTool(
 const ok = (name: string) => fakeTool(name, async () => ({ repo: "acme/api", count: 2 }));
 
 let open: Connected[] = [];
-async function serve(tools: HubTool<Ctx>[], logError = vi.fn()): Promise<Connected> {
-  const definitions = checkDefinitions({ tools });
+async function serve(
+  tools: HubTool<Ctx>[],
+  logError = vi.fn(),
+  visibility: { providers?: ReadonlySet<string>; resources?: HubResourceTemplate<Ctx>[] } = {},
+): Promise<Connected> {
+  const definitions = checkDefinitions({ tools, resources: visibility.resources ?? [] });
   const rateLimit = { limiter: noLimit, scope: context.orgId };
+  const providers = visibility.providers ?? new Set(["github"]);
   const connected = await connect(() =>
-    createHubServer({ definitions, context, logError, rateLimit }),
+    createHubServer({ definitions, context, logError, rateLimit, providers }),
   );
   open.push(connected);
   return connected;
@@ -215,6 +226,61 @@ describe("tools/call", () => {
       repo: "acme/api",
       untrusted_content: { title: injected },
     });
+  });
+});
+
+describe("provider visibility", () => {
+  const thing: HubResourceTemplate<Ctx> = {
+    name: "github_thing",
+    title: "Fake",
+    description: "A fake resource.",
+    uriTemplate: "github://{owner}/{repo}/things/{id}",
+    outputSchema: z.object({ id: z.string() }),
+    read: async () => ({ id: "1" }),
+  };
+
+  it("providerOf is the name's prefix before the first underscore", () => {
+    expect(providerOf("github_list_repos")).toBe("github");
+    expect(providerOf("hub_whoami")).toBe("hub");
+    expect(HUB_PROVIDER).toBe("hub");
+  });
+
+  it("with no providers only hub tools are listed, and no resource templates", async () => {
+    const { client } = await serve([ok("hub_me"), ok("github_a"), ok("vercel_b")], vi.fn(), {
+      providers: new Set(),
+      resources: [thing],
+    });
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name)).toEqual(["hub_me"]);
+    const { resourceTemplates } = await client.listResourceTemplates();
+    expect(resourceTemplates).toEqual([]);
+  });
+
+  it("a visible provider adds its tools in name order and its resource templates", async () => {
+    const { client } = await serve(
+      [ok("vercel_b"), ok("github_z"), ok("hub_me"), ok("github_a")],
+      vi.fn(),
+      {
+        providers: new Set(["github"]),
+        resources: [thing],
+      },
+    );
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name)).toEqual(["github_a", "github_z", "hub_me"]);
+    const { resourceTemplates } = await client.listResourceTemplates();
+    expect(resourceTemplates.map((r) => r.name)).toEqual(["github_thing"]);
+  });
+
+  it("calling a hidden tool is JSON-RPC -32602 and never runs it", async () => {
+    const run = vi.fn(async () => ({ repo: "acme/api", count: 1 }));
+    const { client, wire } = await serve([ok("hub_me"), fakeTool("github_a", run)], vi.fn(), {
+      providers: new Set(),
+    });
+    await expect(client.callTool({ name: "github_a", arguments: {} })).rejects.toThrow();
+    const last = wire.at(-1) as { error?: { code: number; message: string }; result?: unknown };
+    expect(last.result).toBeUndefined();
+    expect(last.error).toMatchObject({ code: -32602, message: "Tool github_a not found" });
+    expect(run).not.toHaveBeenCalled();
   });
 });
 
