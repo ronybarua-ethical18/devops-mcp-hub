@@ -1,7 +1,7 @@
-// Links a GitHub App installation to an org: checks it, lists its repos, saves them and writes one audit entry.
+// Links a GitHub App installation to an org: checks it, lists its repos, then saves them with one audit entry atomically.
 // Nothing is written unless every check passes; the installation id comes from an untrusted browser redirect.
 
-import type { AuditRepo, GithubInstallsRepo } from "@hub/db";
+import type { GithubInstallsRepo } from "@hub/db";
 import { GithubError } from "@hub/integrations";
 import type { GithubApp, GithubClient, GithubErrorKind, InstallationInfo } from "@hub/integrations";
 
@@ -37,8 +37,8 @@ const NOT_OURS: ReadonlySet<GithubErrorKind> = new Set(["not_found", "invalid_in
 export interface LinkGithubInstallationDeps {
   app: Pick<GithubApp, "getInstallation">;
   github: Pick<GithubClient, "listRepositories">;
+  /** Saves the repos and writes the audit entry in one transaction. */
   installs: GithubInstallsRepo;
-  audit: Pick<AuditRepo, "append">;
   appId: string;
 }
 
@@ -78,14 +78,18 @@ export async function linkGithubInstallation(
     throw error;
   }
 
-  await deps.installs.save({ installationId: input.installationId, repos });
-  await deps.audit.append({
-    actorId: "github-setup",
-    action: "github.installation_linked",
-    target: `github:installation:${input.installationId}`,
-    outcome: "ok",
-    traceId: input.traceId,
-    metadata: { repos: repos.length, setupAction: input.setupAction },
+  // The audit entry is written inside save's transaction: never a linked installation without its entry.
+  await deps.installs.save({
+    installationId: input.installationId,
+    repos,
+    audit: {
+      actorId: "github-setup",
+      action: "github.installation_linked",
+      target: `github:installation:${input.installationId}`,
+      outcome: "ok",
+      traceId: input.traceId,
+      metadata: { repos: repos.length, setupAction: input.setupAction },
+    },
   });
   return { kind: "linked", repos: repos.length };
 }

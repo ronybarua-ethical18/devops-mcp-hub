@@ -1,5 +1,5 @@
-// Builds the Fastify app: the trace-id hook, /health, /mcp forwarded untouched to the MCP Hono app, the GitHub install
-// routes when GitHub is configured, and app.mcpProvidersChanged(orgId). index.ts passes real dependencies; tests pass fakes.
+// Builds the Fastify app: the trace-id hook, /health, /mcp forwarded untouched to the MCP Hono app, the dev-only GitHub
+// install routes when their deps are given, and app.mcpProvidersChanged(orgId). index.ts passes real dependencies; tests pass fakes.
 
 import { randomUUID } from "node:crypto";
 import { getRequestListener } from "@hono/node-server";
@@ -15,8 +15,11 @@ export interface AppDeps {
   logger: Logger;
   /** Everything /mcp needs except the log functions, which buildApp ties to the app's logger. */
   mcp: Omit<McpAppDeps, "logError" | "logRejected">;
-  /** The GitHub App install routes; unset when GitHub is not configured, and then the routes don't exist. */
-  github?: GithubInstallDeps;
+  /**
+   * The GitHub App install routes, with their own authenticator. Unset unless a GitHub App AND dev auth are configured;
+   * then neither /github/install nor /github/setup exists. Never falls back to `mcp.authenticator` (fail closed).
+   */
+  githubInstall?: GithubInstallDeps;
   /** Runs after the MCP handler is closed, e.g. to disconnect Prisma. */
   onClose?: () => Promise<void>;
 }
@@ -75,19 +78,25 @@ export function buildApp(deps: AppDeps) {
   });
 
   // Sends toolsListChanged to the org's open subscriptions/listen streams only (the install flow calls it).
+  // Typed by the FastifyInstance augmentation below: decorate() itself does not add the property to the type.
   app.decorate("mcpProvidersChanged", mcp.providersChanged);
 
-  if (deps.github !== undefined) {
+  if (deps.githubInstall !== undefined) {
     app.register(
       githubInstallRoutes({
-        ...deps.github,
-        // Same caller check as /mcp: today dev auth only, so without it /github/install answers 401.
-        authenticator: deps.mcp.authenticator,
+        // Carries its own authenticator: a real /mcp authenticator (#4) must not open these routes by accident.
+        ...deps.githubInstall,
         // Through the decorator, so the install flow and other callers share one notice path.
-        providersChanged: (orgId) =>
-          app.getDecorator<(orgId: string) => void>("mcpProvidersChanged")(orgId),
+        providersChanged: (orgId) => app.mcpProvidersChanged(orgId),
       }),
     );
   }
   return app;
+}
+
+declare module "fastify" {
+  interface FastifyInstance {
+    /** Tells the org's open subscriptions/listen streams that its tool and resource lists changed. */
+    mcpProvidersChanged: (orgId: string) => void;
+  }
 }

@@ -1,4 +1,4 @@
-// Tests against a real Postgres database (Neon): org isolation, encrypted tokens, and the locked audit table.
+// Real-Postgres (Neon) tests: org isolation, encrypted tokens, the locked audit table, two-org GitHub install re-sync.
 // They only run when TEST_DATABASE_URL is set; otherwise they are skipped.
 
 import { randomBytes, randomUUID } from "node:crypto";
@@ -325,5 +325,125 @@ describe.skipIf(!url)("integration and connection reads against Postgres", () =>
     expect(
       await forOrg(prisma, ids.orgA, deps).connections.findRepo("github", "acme/old"),
     ).toBeNull();
+  });
+});
+
+describe.skipIf(!url)("github install re-sync against Postgres", () => {
+  const prisma = createPrisma(url ?? "");
+  const run = randomUUID().slice(0, 8);
+  const ids = {
+    orgA: "",
+    orgB: "",
+    oldA: "",
+    integrationB: "",
+    projectA: "",
+    projectB: "",
+    connA: "",
+    connB: "",
+  };
+  const deps = { master };
+
+  beforeAll(async () => {
+    const orgA = await prisma.organization.create({ data: { name: "A", slug: `ga-${run}` } });
+    const orgB = await prisma.organization.create({ data: { name: "B", slug: `gb-${run}` } });
+    const github = { provider: "github" as const, scopes: [] };
+    // Org A's older installation and org B's own installation both connect acme/api.
+    const oldA = await prisma.integration.create({
+      data: { ...github, orgId: orgA.id, externalAccountId: "3001" },
+    });
+    const integrationB = await prisma.integration.create({
+      data: { ...github, orgId: orgB.id, externalAccountId: "4001" },
+    });
+    const projectA = await prisma.project.create({
+      data: { orgId: orgA.id, name: "acme/api", slug: "acme-api" },
+    });
+    const projectB = await prisma.project.create({
+      data: { orgId: orgB.id, name: "acme/api", slug: "acme-api" },
+    });
+    const connA = await prisma.projectConnection.create({
+      data: {
+        orgId: orgA.id,
+        projectId: projectA.id,
+        integrationId: oldA.id,
+        externalRef: "acme/api",
+      },
+    });
+    const connB = await prisma.projectConnection.create({
+      data: {
+        orgId: orgB.id,
+        projectId: projectB.id,
+        integrationId: integrationB.id,
+        externalRef: "acme/api",
+      },
+    });
+    Object.assign(ids, {
+      orgA: orgA.id,
+      orgB: orgB.id,
+      oldA: oldA.id,
+      integrationB: integrationB.id,
+      projectA: projectA.id,
+      projectB: projectB.id,
+      connA: connA.id,
+      connB: connB.id,
+    });
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+  });
+
+  it("a reinstall in org A takes over only org A's rows, inside the transaction", async () => {
+    const result = await forOrg(prisma, ids.orgA, deps).githubInstalls.save({
+      installationId: "3002",
+      repos: ["acme/api"],
+      audit: {
+        actorId: "github-setup",
+        action: "github.installation_linked",
+        target: "github:installation:3002",
+        outcome: "ok",
+        traceId: `trace-${run}`,
+        metadata: { repos: 1, setupAction: "install" },
+      },
+    });
+    expect(result.added).toBe(1);
+    expect(result.removed).toBe(1);
+
+    // Org B: integration, project and connection untouched.
+    const integrationB = await prisma.integration.findUniqueOrThrow({
+      where: { id: ids.integrationB },
+    });
+    expect(integrationB.status).toBe("active");
+    expect(integrationB.externalAccountId).toBe("4001");
+    const projectsB = await prisma.project.findMany({ where: { orgId: ids.orgB } });
+    expect(projectsB.map((p) => p.id)).toEqual([ids.projectB]);
+    const connectionsB = await prisma.projectConnection.findMany({ where: { orgId: ids.orgB } });
+    expect(connectionsB.map((c) => [c.id, c.integrationId, c.externalRef])).toEqual([
+      [ids.connB, ids.integrationB, "acme/api"],
+    ]);
+    const integrationsB = await prisma.integration.findMany({ where: { orgId: ids.orgB } });
+    expect(integrationsB.map((i) => i.id)).toEqual([ids.integrationB]);
+
+    // Org A: the old installation lost its connection and is revoked; the new one holds acme/api.
+    expect(await prisma.projectConnection.findUnique({ where: { id: ids.connA } })).toBeNull();
+    const oldA = await prisma.integration.findUniqueOrThrow({ where: { id: ids.oldA } });
+    expect(oldA.status).toBe("revoked");
+    const connectionsA = await prisma.projectConnection.findMany({ where: { orgId: ids.orgA } });
+    expect(connectionsA.map((c) => [c.integrationId, c.projectId, c.externalRef])).toEqual([
+      [result.integrationId, ids.projectA, "acme/api"],
+    ]);
+    const newA = await prisma.integration.findUniqueOrThrow({
+      where: { id: result.integrationId },
+    });
+    expect([newA.orgId, newA.status, newA.externalAccountId]).toEqual([ids.orgA, "active", "3002"]);
+
+    // The audit entry was written in org A only, with the sync counts.
+    const entries = await prisma.auditEvent.findMany({ where: { traceId: `trace-${run}` } });
+    expect(entries.map((e) => [e.orgId, e.action, e.metadata])).toEqual([
+      [
+        ids.orgA,
+        "github.installation_linked",
+        { repos: 1, setupAction: "install", added: 1, removed: 1 },
+      ],
+    ]);
   });
 });

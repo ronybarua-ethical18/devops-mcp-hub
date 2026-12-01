@@ -1,6 +1,6 @@
 // Tests for the GitHub install re-sync repository: integration, projects, connections, stale removal.
 // Uses a fake tenant client: spies live on the transaction handle, and the outer client throws if used.
-// Also covers a reinstall under a new installation id: the old installation's connections to listed repos move over.
+// Also covers a reinstall under a new installation id, and the audit entry written through the same transaction.
 
 import { describe, expect, it, vi } from "vitest";
 import { createGithubInstallsRepo, projectSlug } from "../src/repositories/github-installs.js";
@@ -13,6 +13,8 @@ interface Seed {
   connections?: Array<{ id: string; externalRef: string; integrationId?: string }>;
   /** Every integration of the org other than the one being saved, as integration.findMany sees them. */
   others?: Array<{ id: string; provider: string }>;
+  /** Makes auditEvent.create reject, like a database error inside the transaction. */
+  auditError?: Error;
 }
 
 type IdFilter = string | { in: string[] } | { not: string };
@@ -56,6 +58,10 @@ function setup(seed: Seed = {}) {
   });
   const connectionCreate = vi.fn(async (_args: unknown) => ({ id: nextId("new-c") }));
   const connectionDeleteMany = vi.fn(async (_args: unknown) => ({ count: 0 }));
+  const auditCreate = vi.fn(async (_args: unknown): Promise<unknown> => {
+    if (seed.auditError !== undefined) throw seed.auditError;
+    return { id: "a1" };
+  });
   const tx: Record<string, Record<string, unknown>> = {
     integration: {
       findFirst: integrationFindFirst,
@@ -70,6 +76,7 @@ function setup(seed: Seed = {}) {
       create: connectionCreate,
       deleteMany: connectionDeleteMany,
     },
+    auditEvent: { create: auditCreate },
   };
   // Any model call on the outer client (outside the transaction) fails the test.
   const outside = () => {
@@ -85,6 +92,7 @@ function setup(seed: Seed = {}) {
     },
     project: { findFirst: outside, create: outside },
     projectConnection: { findMany: outside, create: outside, deleteMany: outside },
+    auditEvent: { create: outside },
   };
   const $transaction = vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(tx));
   db["$transaction"] = $transaction;
@@ -100,8 +108,19 @@ function setup(seed: Seed = {}) {
     projectCreate,
     connectionCreate,
     connectionDeleteMany,
+    auditCreate,
   };
 }
+
+/** The entry core passes; the repo adds orgId and the added/removed counts. */
+const audit = {
+  actorId: "github-setup",
+  action: "github.installation_linked",
+  target: "github:installation:123",
+  outcome: "ok",
+  traceId: "t1",
+  metadata: { repos: 1, setupAction: "install" },
+};
 
 describe("projectSlug", () => {
   it("lowercases and turns separators into dashes", () => {
@@ -112,7 +131,11 @@ describe("projectSlug", () => {
 describe("github installs repository", () => {
   it("creates an active integration, then a project and connection per repo", async () => {
     const t = setup();
-    const result = await t.repo.save({ installationId: "123", repos: ["acme/api", "acme/web"] });
+    const result = await t.repo.save({
+      audit,
+      installationId: "123",
+      repos: ["acme/api", "acme/web"],
+    });
     expect(t.integrationCreate).toHaveBeenCalledWith({
       data: {
         orgId: "org1",
@@ -143,7 +166,7 @@ describe("github installs repository", () => {
 
   it("reactivates a revoked integration instead of creating one", async () => {
     const t = setup({ integration: { id: "i1", status: "revoked" } });
-    const result = await t.repo.save({ installationId: "123", repos: [] });
+    const result = await t.repo.save({ audit, installationId: "123", repos: [] });
     expect(t.integrationCreate).not.toHaveBeenCalled();
     expect(t.integrationUpdate).toHaveBeenCalledWith({
       where: { id: "i1" },
@@ -157,7 +180,7 @@ describe("github installs repository", () => {
       integration: { id: "i1", status: "active" },
       projects: [{ id: "p1", slug: "acme-api" }],
     });
-    await t.repo.save({ installationId: "123", repos: ["Acme/API"] });
+    await t.repo.save({ audit, installationId: "123", repos: ["Acme/API"] });
     expect(t.projectCreate).not.toHaveBeenCalled();
     expect(t.connectionCreate).toHaveBeenCalledWith({
       data: { orgId: "org1", projectId: "p1", integrationId: "i1", externalRef: "Acme/API" },
@@ -169,7 +192,7 @@ describe("github installs repository", () => {
       integration: { id: "i1", status: "active" },
       connections: [{ id: "c1", externalRef: "acme/api" }],
     });
-    const result = await t.repo.save({ installationId: "123", repos: ["Acme/API"] });
+    const result = await t.repo.save({ audit, installationId: "123", repos: ["Acme/API"] });
     expect(t.connectionCreate).not.toHaveBeenCalled();
     expect(t.projectCreate).not.toHaveBeenCalled();
     expect(t.connectionDeleteMany).not.toHaveBeenCalled();
@@ -185,7 +208,7 @@ describe("github installs repository", () => {
         { id: "c3", externalRef: "acme/gone2" },
       ],
     });
-    const result = await t.repo.save({ installationId: "123", repos: ["acme/api"] });
+    const result = await t.repo.save({ audit, installationId: "123", repos: ["acme/api"] });
     expect(t.connectionDeleteMany).toHaveBeenCalledWith({ where: { id: { in: ["c2", "c3"] } } });
     expect(result).toEqual({ integrationId: "i1", added: 0, removed: 2 });
   });
@@ -200,7 +223,7 @@ describe("github installs repository", () => {
         { id: "g2", externalRef: "other/repo", integrationId: "other-github-install" },
       ],
     });
-    const result = await t.repo.save({ installationId: "123", repos: ["acme/api"] });
+    const result = await t.repo.save({ audit, installationId: "123", repos: ["acme/api"] });
     expect(t.connectionFindMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { integrationId: "i1" } }),
     );
@@ -210,8 +233,48 @@ describe("github installs repository", () => {
 
   it("runs the whole save inside one transaction", async () => {
     const t = setup();
-    await t.repo.save({ installationId: "123", repos: ["acme/api"] });
+    await t.repo.save({ audit, installationId: "123", repos: ["acme/api"] });
     expect(t.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  describe("audit entry", () => {
+    it("writes the audit entry through tx with the scoped org and the sync counts", async () => {
+      const t = setup({
+        integration: { id: "i1", status: "active" },
+        connections: [{ id: "c2", externalRef: "acme/gone" }],
+      });
+      await t.repo.save({ audit, installationId: "123", repos: ["acme/api"] });
+      expect(t.auditCreate).toHaveBeenCalledTimes(1);
+      expect(t.auditCreate).toHaveBeenCalledWith({
+        data: {
+          orgId: "org1",
+          actorId: "github-setup",
+          action: "github.installation_linked",
+          target: "github:installation:123",
+          outcome: "ok",
+          traceId: "t1",
+          metadata: { repos: 1, setupAction: "install", added: 1, removed: 1 },
+        },
+      });
+      expect(t.$transaction).toHaveBeenCalledTimes(1);
+      // Written last, so the counts are final.
+      const last = Math.max(
+        ...t.connectionCreate.mock.invocationCallOrder,
+        ...t.connectionDeleteMany.mock.invocationCallOrder,
+      );
+      expect(t.auditCreate.mock.invocationCallOrder[0]).toBeGreaterThan(last);
+    });
+
+    it("rejects the save when the audit write fails, so the transaction rolls back", async () => {
+      const boom = new Error("audit insert failed");
+      const t = setup({ auditError: boom });
+      await expect(t.repo.save({ audit, installationId: "123", repos: ["acme/api"] })).rejects.toBe(
+        boom,
+      );
+      // The rejection comes out of the $transaction callback, which is what makes Prisma roll back.
+      expect(t.$transaction).toHaveBeenCalledTimes(1);
+      await expect(t.$transaction.mock.results[0]?.value).rejects.toBe(boom);
+    });
   });
 
   describe("reinstall under a new installation id", () => {
@@ -228,7 +291,7 @@ describe("github installs repository", () => {
 
     it("deletes the old installation's connection to a listed repo and revokes it once empty", async () => {
       const t = reinstall();
-      const result = await t.repo.save({ installationId: "123", repos: ["acme/api"] });
+      const result = await t.repo.save({ audit, installationId: "123", repos: ["acme/api"] });
       expect(t.integrationFindMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { provider: "github", id: { not: "i1" } } }),
       );
@@ -247,7 +310,7 @@ describe("github installs repository", () => {
       const t = reinstall({
         connections: [{ id: "o2", externalRef: "acme/other", integrationId: "old" }],
       });
-      await t.repo.save({ installationId: "123", repos: ["acme/api"] });
+      await t.repo.save({ audit, installationId: "123", repos: ["acme/api"] });
       expect(t.connectionDeleteMany).toHaveBeenCalledWith({ where: { id: { in: ["o1"] } } });
       expect(t.integrationUpdateMany).not.toHaveBeenCalled();
     });
@@ -257,7 +320,7 @@ describe("github installs repository", () => {
         others: [{ id: "g2", provider: "github" }],
         connections: [{ id: "x1", externalRef: "other/repo", integrationId: "g2" }],
       });
-      await t.repo.save({ installationId: "123", repos: ["acme/api"] });
+      await t.repo.save({ audit, installationId: "123", repos: ["acme/api"] });
       const deleted = t.connectionDeleteMany.mock.calls.flatMap(
         (c) => (c[0] as { where: { id: { in: string[] } } }).where.id.in,
       );
@@ -273,7 +336,7 @@ describe("github installs repository", () => {
         others: [{ id: "vercel-int", provider: "vercel" }],
         connections: [{ id: "v1", externalRef: "acme/api", integrationId: "vercel-int" }],
       });
-      await t.repo.save({ installationId: "123", repos: ["acme/api"] });
+      await t.repo.save({ audit, installationId: "123", repos: ["acme/api"] });
       expect(t.connectionDeleteMany).toHaveBeenCalledTimes(1);
       expect(t.connectionDeleteMany).toHaveBeenCalledWith({ where: { id: { in: ["o1"] } } });
       for (const call of t.connectionFindMany.mock.calls) {
@@ -288,7 +351,7 @@ describe("github installs repository", () => {
 
     it("uses only tenant-client operations on tx, with no relation traversal", async () => {
       const t = reinstall();
-      await t.repo.save({ installationId: "123", repos: ["acme/api", "acme/web"] });
+      await t.repo.save({ audit, installationId: "123", repos: ["acme/api", "acme/web"] });
       expect(t.$transaction).toHaveBeenCalledTimes(1);
       let calls = 0;
       for (const [model, ops] of Object.entries(t.tx)) {

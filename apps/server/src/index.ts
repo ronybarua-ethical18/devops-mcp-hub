@@ -72,8 +72,8 @@ if (stdio && env.DEV_AUTH !== undefined) {
       authenticator: env.DEV_AUTH === undefined ? undefined : createDevAuthenticator(env.DEV_AUTH),
       allowedHosts: env.MCP_ALLOWED_HOSTS,
     },
-    // /github/install and /github/setup exist only with a GitHub App; /github/install also needs a caller (dev auth).
-    ...(githubInstall === undefined ? {} : { github: githubInstall }),
+    // /github/install and /github/setup exist only with a GitHub App AND dev auth (buildHubDeps decides).
+    ...(githubInstall === undefined ? {} : { githubInstall }),
     onClose: () => prisma.$disconnect(),
   });
 

@@ -1,5 +1,5 @@
 // Tests for /github/install and /github/setup on the real Fastify app, with a fake installation linker (no GitHub, no db).
-// Proves the org comes only from the signed state, responses are fixed text, and nothing secret reaches a log line.
+// Proves the routes fail closed (dev auth only, own authenticator), the org comes only from the signed state, and no secret is logged.
 
 import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
@@ -10,16 +10,19 @@ import {
   linkGithubInstallation,
   type LinkResult,
 } from "@hub/core";
-import { parseMasterKey } from "@hub/db";
+import { parseMasterKey, type PrismaClient } from "@hub/db";
 import { GithubError } from "@hub/integrations";
 import { checkDefinitions, hubResources, hubTools, type ToolContext } from "@hub/mcp";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApp, type App } from "../src/app.js";
+import { buildHubDeps } from "../src/deps.js";
+import type { Env } from "../src/env.js";
 import type { LinkInstallation } from "../src/github/routes.js";
 import { createInstallStates, type InstallStates } from "../src/github/state.js";
 import { createLogger } from "../src/logger.js";
 import { createDevAuthenticator, type McpAuthenticator } from "../src/mcp/auth.js";
+import { unconfiguredGithub } from "../src/mcp/context.js";
 
 const devOrg = "11111111-1111-4111-8111-111111111111";
 const orgA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -31,7 +34,12 @@ const INVALID = "This install link is invalid or expired. Start again from the h
 const NOT_USABLE = "This GitHub installation can't be used. Install the hub's GitHub App again.";
 
 interface Setup {
+  /** The /mcp authenticator. */
   authenticator?: McpAuthenticator | undefined;
+  /** The install route's own authenticator; defaults to dev auth for devOrg. */
+  installAuthenticator?: McpAuthenticator;
+  /** false builds the app without the install routes, as index.ts does without a GitHub App or dev auth. */
+  githubInstall?: false;
   link?: LinkInstallation;
   providersFor?: (c: { orgId: string }) => Promise<ReadonlySet<string>>;
 }
@@ -65,12 +73,23 @@ function start(setup: Setup = {}) {
         "authenticator" in setup
           ? setup.authenticator
           : createDevAuthenticator({ orgId: devOrg, userId: "user_1" }),
-      contextFor: (c): ToolContext => ({ auth: c, github: undefined }),
+      contextFor: (c): ToolContext => ({ auth: c, github: unconfiguredGithub }),
       providersFor: setup.providersFor ?? (async () => new Set<string>()),
       limiter: createRateLimiter({ limit: 1000, windowMs: 60_000 }),
       allowedHosts: ["localhost", "127.0.0.1"],
     },
-    github: { appSlug: slug, states, linkFor },
+    ...(setup.githubInstall === false
+      ? {}
+      : {
+          githubInstall: {
+            appSlug: slug,
+            states,
+            linkFor,
+            authenticator:
+              setup.installAuthenticator ??
+              createDevAuthenticator({ orgId: devOrg, userId: "user_1" }),
+          },
+        }),
   });
   open.push(app);
   const changed = vi.spyOn(app, "mcpProvidersChanged");
@@ -80,19 +99,95 @@ function start(setup: Setup = {}) {
 const setupUrl = (query: Record<string, string>) =>
   `/github/setup?${new URLSearchParams(query).toString()}`;
 
-describe("GET /github/install", () => {
-  it("answers 401 without an authenticator", async () => {
-    const { app, linkFor } = start({ authenticator: undefined });
+/** An /mcp authenticator that accepts everyone, as real OAuth (#4) would accept every signed-in tenant. */
+const everyone: McpAuthenticator = {
+  authenticate: async () => ({ orgId: orgB, userId: "user_b" }),
+};
+const refuses: McpAuthenticator = { authenticate: async () => null };
+
+describe("install routes fail closed", () => {
+  it("are absent (404) when the app gets no githubInstall, even if /mcp accepts every caller", async () => {
+    const { app, states } = start({ githubInstall: false, authenticator: everyone });
+    const install = await app.inject({ method: "GET", url: "/github/install" });
+    expect(install.statusCode).toBe(404);
+    expect(install.headers.location).toBeUndefined();
+    const setupRes = await app.inject({
+      method: "GET",
+      url: setupUrl({
+        installation_id: INSTALLATION_ID,
+        setup_action: "install",
+        state: states.issue(orgA),
+      }),
+    });
+    expect(setupRes.statusCode).toBe(404);
+  });
+
+  it("are absent (404) with a GitHub App but no dev auth, through buildHubDeps", async () => {
+    const env: Env = {
+      NODE_ENV: "test",
+      PORT: 0,
+      LOG_LEVEL: "info",
+      DATABASE_URL: "postgres://unused.invalid/db",
+      HUB_MASTER_KEY: parseMasterKey(randomBytes(32).toString("base64")),
+      // The key is only parsed when a token is minted, which never happens here.
+      GITHUB_APP: { appId: "77", privateKey: "unused", slug },
+      MCP_ALLOWED_HOSTS: ["localhost"],
+    };
+    // The routes' dependencies are never called: no database is reached.
+    const { githubInstall, ...deps } = buildHubDeps(env, {} as unknown as PrismaClient);
+    expect(githubInstall).toBeUndefined();
+    const app = buildApp({
+      logger: createLogger({ level: "silent" }),
+      mcp: { ...deps, authenticator: everyone, allowedHosts: ["localhost"] },
+      ...(githubInstall === undefined ? {} : { githubInstall }),
+    });
+    open.push(app);
+    expect((await app.inject({ method: "GET", url: "/github/install" })).statusCode).toBe(404);
+    expect((await app.inject({ method: "GET", url: "/github/setup" })).statusCode).toBe(404);
+  });
+
+  it("are present with a GitHub App and dev auth, and issue states for the dev org", async () => {
+    const env: Env = {
+      NODE_ENV: "test",
+      PORT: 0,
+      LOG_LEVEL: "info",
+      DATABASE_URL: "postgres://unused.invalid/db",
+      HUB_MASTER_KEY: parseMasterKey(randomBytes(32).toString("base64")),
+      GITHUB_APP: { appId: "77", privateKey: "unused", slug },
+      DEV_AUTH: { orgId: devOrg, userId: "user_1" },
+      MCP_ALLOWED_HOSTS: ["localhost"],
+    };
+    const { githubInstall } = buildHubDeps(env, {} as unknown as PrismaClient);
+    expect(githubInstall).toBeDefined();
+    await expect(
+      githubInstall?.authenticator.authenticate(new Request("http://hub.invalid/github/install")),
+    ).resolves.toEqual({ orgId: devOrg, userId: "user_1" });
+  });
+
+  it("uses its own authenticator, not /mcp's: an /mcp caller gets no state", async () => {
+    const { app, linkFor } = start({ authenticator: everyone, installAuthenticator: refuses });
     const res = await app.inject({ method: "GET", url: "/github/install" });
     expect(res.statusCode).toBe(401);
     expect(res.headers.location).toBeUndefined();
     expect(linkFor).not.toHaveBeenCalled();
   });
 
-  it("answers 401 when the authenticator refuses the caller", async () => {
-    const { app } = start({ authenticator: { authenticate: async () => null } });
+  it("issues the state for its own authenticator's org even when /mcp has none", async () => {
+    const { app, states } = start({ authenticator: undefined });
+    const res = await app.inject({ method: "GET", url: "/github/install" });
+    expect(res.statusCode).toBe(302);
+    const state = new URL(String(res.headers.location)).searchParams.get("state") ?? "";
+    expect(states.consume(state)).toBe(devOrg);
+  });
+});
+
+describe("GET /github/install", () => {
+  it("answers 401 when its authenticator refuses the caller", async () => {
+    const { app, linkFor } = start({ installAuthenticator: refuses });
     const res = await app.inject({ method: "GET", url: "/github/install" });
     expect(res.statusCode).toBe(401);
+    expect(res.headers.location).toBeUndefined();
+    expect(linkFor).not.toHaveBeenCalled();
   });
 
   it("redirects a dev caller to the App's install page with a state for the dev org", async () => {
@@ -248,7 +343,6 @@ describe("GET /github/setup", () => {
               },
               github: { listRepositories: vi.fn() },
               installs: { save },
-              audit: { append: vi.fn() },
               appId: "77",
             },
             input,
@@ -386,7 +480,10 @@ describe("install notice isolation", () => {
   }
 
   it("a listen stream of org B hears nothing when org A's install completes", async () => {
-    const { app } = start({ authenticator: headerAuthenticator });
+    const { app } = start({
+      authenticator: headerAuthenticator,
+      installAuthenticator: headerAuthenticator,
+    });
     await app.listen({ port: 0, host: "127.0.0.1" });
     const { port } = app.server.address() as AddressInfo;
     const url = `http://127.0.0.1:${port}/mcp`;

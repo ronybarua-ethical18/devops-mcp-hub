@@ -1,5 +1,5 @@
 // Builds what both ways of serving the hub share (/mcp over HTTP and --stdio): checked tool definitions, the per-org
-// tool context, the visible-provider lookup and the rate limiter; plus the GitHub install pieces the HTTP routes use.
+// tool context, the visible-provider lookup and the rate limiter; plus the dev-only GitHub install pieces for HTTP.
 
 import { createRateLimiter, linkGithubInstallation, type RateLimiter } from "@hub/core";
 import { forOrg, type PrismaClient, type ProviderName } from "@hub/db";
@@ -18,7 +18,7 @@ import {
 import type { Env } from "./env.js";
 import type { GithubInstallDeps } from "./github/routes.js";
 import { createInstallStates } from "./github/state.js";
-import type { Caller } from "./mcp/auth.js";
+import { createDevAuthenticator, type Caller } from "./mcp/auth.js";
 import { createContextFactory, createProvidersLookup } from "./mcp/context.js";
 
 /** Per tool, per org, per process. A client in a loop cannot use up the org's shared GitHub quota. */
@@ -31,7 +31,10 @@ export interface HubDeps {
   limiter: RateLimiter;
 }
 
-/** Tool definitions are checked here, once at startup. `githubInstall` is unset without a GitHub App. */
+/**
+ * Tool definitions are checked here, once at startup. `githubInstall` is unset unless both a GitHub App and dev auth
+ * are configured: the install routes are dev-only and fail closed (threat-model rows 5 and 12, revisited by #4).
+ */
 export function buildHubDeps(
   env: Env,
   prisma: PrismaClient,
@@ -43,17 +46,19 @@ export function buildHubDeps(
       : createGithubClient({ tokens: createInstallationTokenProvider(config) });
   const githubApp = config === undefined ? undefined : createGithubApp(config);
   // The install routes link an installation for the org in the signed state, through that org's own repositories.
+  // Their authenticator is the dev one, passed explicitly; without dev auth the routes don't exist at all.
+  const devAuth = env.DEV_AUTH;
   const githubInstall: GithubInstallDeps | undefined =
-    config === undefined || github === undefined || githubApp === undefined
+    config === undefined || github === undefined || githubApp === undefined || devAuth === undefined
       ? undefined
       : {
           appSlug: config.slug,
           states: createInstallStates(env.HUB_MASTER_KEY),
+          authenticator: createDevAuthenticator(devAuth),
           linkFor: (orgId) => (input) => {
-            const repos = forOrg(prisma, orgId, { master: env.HUB_MASTER_KEY });
-            const deps = { installs: repos.githubInstalls, audit: repos.audit };
+            const { githubInstalls } = forOrg(prisma, orgId, { master: env.HUB_MASTER_KEY });
             return linkGithubInstallation(
-              { ...deps, app: githubApp, github, appId: config.appId },
+              { installs: githubInstalls, app: githubApp, github, appId: config.appId },
               input,
             );
           },

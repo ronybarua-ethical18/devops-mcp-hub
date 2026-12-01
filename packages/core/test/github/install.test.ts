@@ -62,9 +62,8 @@ function setup(
   const installs = {
     save: vi.fn(async () => ({ integrationId: "i1", added: 2, removed: 0 })),
   };
-  const audit = { append: vi.fn(async () => undefined) };
-  const deps = { app, github, installs, audit, appId: "77" };
-  return { deps, app, github, installs, audit };
+  const deps = { app, github, installs, appId: "77" };
+  return { deps, app, github, installs };
 }
 
 async function failure(promise: Promise<unknown>): Promise<InstallLinkError> {
@@ -85,21 +84,18 @@ describe("linkGithubInstallation", () => {
     expect(t.app.getInstallation).not.toHaveBeenCalled();
     expect(t.github.listRepositories).not.toHaveBeenCalled();
     expect(t.installs.save).not.toHaveBeenCalled();
-    expect(t.audit.append).not.toHaveBeenCalled();
   });
 
   it("rejects an installation of another App", async () => {
     const t = setup({ info: info({ appId: "99" }) });
     expect((await failure(linkGithubInstallation(t.deps, input))).kind).toBe("not_usable");
     expect(t.installs.save).not.toHaveBeenCalled();
-    expect(t.audit.append).not.toHaveBeenCalled();
   });
 
   it("rejects a suspended installation", async () => {
     const t = setup({ info: info({ suspended: true }) });
     expect((await failure(linkGithubInstallation(t.deps, input))).kind).toBe("not_usable");
     expect(t.installs.save).not.toHaveBeenCalled();
-    expect(t.audit.append).not.toHaveBeenCalled();
   });
 
   it("saves repos from every page as owner/repo", async () => {
@@ -109,6 +105,7 @@ describe("linkGithubInstallation", () => {
     expect(t.installs.save).toHaveBeenCalledWith({
       installationId: "123",
       repos: ["acme/a", "acme/b", "acme/c"],
+      audit: expect.objectContaining({ metadata: { repos: 3, setupAction: "install" } }) as unknown,
     });
     expect(t.github.listRepositories).toHaveBeenCalledTimes(3);
     expect(t.github.listRepositories).toHaveBeenNthCalledWith(1, "123", {
@@ -127,7 +124,6 @@ describe("linkGithubInstallation", () => {
     const t = setup({ pages });
     expect((await failure(linkGithubInstallation(t.deps, input))).kind).toBe("too_many_repos");
     expect(t.installs.save).not.toHaveBeenCalled();
-    expect(t.audit.append).not.toHaveBeenCalled();
   });
 
   it("accepts exactly the repo limit", async () => {
@@ -149,7 +145,6 @@ describe("linkGithubInstallation", () => {
       expect(error.githubKind).toBe(kind);
       expect(t.github.listRepositories).not.toHaveBeenCalled();
       expect(t.installs.save).not.toHaveBeenCalled();
-      expect(t.audit.append).not.toHaveBeenCalled();
     },
   );
 
@@ -170,7 +165,6 @@ describe("linkGithubInstallation", () => {
       expect(error.kind).toBe("upstream");
       expect(error.githubKind).toBe(kind);
       expect(t.installs.save).not.toHaveBeenCalled();
-      expect(t.audit.append).not.toHaveBeenCalled();
     },
   );
 
@@ -194,22 +188,38 @@ describe("linkGithubInstallation", () => {
     await expect(linkGithubInstallation(t.deps, input)).rejects.toBe(boom);
   });
 
-  it("saves, then audits, then returns linked", async () => {
+  it("passes the audit entry to save (one transaction) and returns linked", async () => {
     const t = setup();
     const result = await linkGithubInstallation(t.deps, input);
     expect(result).toEqual({ kind: "linked", repos: 2 });
     expect(t.installs.save).toHaveBeenCalledTimes(1);
-    expect(t.audit.append).toHaveBeenCalledTimes(1);
-    expect(t.audit.append).toHaveBeenCalledWith({
-      actorId: "github-setup",
-      action: "github.installation_linked",
-      target: "github:installation:123",
-      outcome: "ok",
-      traceId: "t1",
-      metadata: { repos: 2, setupAction: "install" },
+    expect(t.installs.save).toHaveBeenCalledWith({
+      installationId: "123",
+      repos: ["acme/api", "acme/web"],
+      audit: {
+        actorId: "github-setup",
+        action: "github.installation_linked",
+        target: "github:installation:123",
+        outcome: "ok",
+        traceId: "t1",
+        metadata: { repos: 2, setupAction: "install" },
+      },
     });
-    expect(t.installs.save.mock.invocationCallOrder[0]).toBeLessThan(
-      t.audit.append.mock.invocationCallOrder[0] ?? 0,
-    );
+  });
+
+  it("needs no separate audit dependency", async () => {
+    const t = setup();
+    expect(Object.keys(t.deps)).not.toContain("audit");
+    // A stray audit dep would be ignored: core writes nothing outside save.
+    const append = vi.fn();
+    await linkGithubInstallation({ ...t.deps, audit: { append } } as typeof t.deps, input);
+    expect(append).not.toHaveBeenCalled();
+  });
+
+  it("is not linked when save (and with it the audit write) fails", async () => {
+    const t = setup();
+    const boom = new Error("audit insert failed");
+    t.installs.save.mockRejectedValueOnce(boom);
+    await expect(linkGithubInstallation(t.deps, input)).rejects.toBe(boom);
   });
 });

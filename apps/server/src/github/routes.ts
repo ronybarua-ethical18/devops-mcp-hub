@@ -19,10 +19,14 @@ export interface GithubInstallDeps {
   appSlug: string;
   states: InstallStates;
   linkFor: (orgId: string) => LinkInstallation;
+  /**
+   * Who may start an install. Deliberately its own, never /mcp's authenticator: the callback can't prove the installer
+   * owns the installation (threat-model row 5), so these routes stay dev-only until #4 decides how they authenticate.
+   */
+  authenticator: McpAuthenticator;
 }
 
 export interface GithubRoutesOptions extends GithubInstallDeps {
-  authenticator: McpAuthenticator | undefined;
   providersChanged: (orgId: string) => void;
 }
 
@@ -73,10 +77,7 @@ function toWebRequest(request: FastifyRequest): Request {
 export function githubInstallRoutes(options: GithubRoutesOptions): FastifyPluginAsync {
   return async (scope) => {
     scope.get("/github/install", { logSerializers }, async (request, reply) => {
-      const caller =
-        options.authenticator === undefined
-          ? null
-          : await options.authenticator.authenticate(toWebRequest(request));
+      const caller = await options.authenticator.authenticate(toWebRequest(request));
       if (caller === null) return send(reply, 401, TEXT.signIn);
       const state = encodeURIComponent(options.states.issue(caller.orgId));
       const slug = encodeURIComponent(options.appSlug);

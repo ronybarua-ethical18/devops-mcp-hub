@@ -1,8 +1,15 @@
 // Saves a verified GitHub App installation for one org: integration, one project per repo, connections.
 // Re-running it re-syncs: reactivates the integration, adds new repos, removes connections for repos that left,
-// and takes listed repos over from an older installation (a reinstall), revoking that one once it has none left.
+// takes listed repos over from an older installation, and writes the audit entry in the same transaction.
 
+import type { Prisma } from "../generated/client.js";
 import type { TenantClient } from "../tenant/client.js";
+import { createAuditRepo, type AuditEventInput } from "./audit.js";
+
+/** The audit entry of a save; the repo adds the org and `added`/`removed` to the metadata. */
+export type GithubInstallAudit = Omit<AuditEventInput, "metadata"> & {
+  metadata?: Prisma.InputJsonObject;
+};
 
 export interface GithubInstallsRepo {
   /**
@@ -10,8 +17,13 @@ export interface GithubInstallsRepo {
    * A listed repo still connected through another github integration of the org (an older installation of the
    * same account) loses that connection, and that integration is revoked once it has no connections left.
    * `removed` counts both kinds of deleted connection.
+   * The audit entry is written last, inside the same transaction: if it fails, nothing of the save is kept.
    */
-  save(input: { installationId: string; repos: string[] /* "owner/repo" */ }): Promise<{
+  save(input: {
+    installationId: string;
+    repos: string[] /* "owner/repo" */;
+    audit: GithubInstallAudit;
+  }): Promise<{
     integrationId: string;
     added: number;
     removed: number;
@@ -28,7 +40,7 @@ export function projectSlug(fullName: string): string {
 
 export function createGithubInstallsRepo(db: TenantClient, orgId: string): GithubInstallsRepo {
   return {
-    async save({ installationId, repos }) {
+    async save({ installationId, repos, audit }) {
       // The types require orgId on create; the tenant client checks it equals the scope. Only `tx` is used inside: the transaction handle of the tenant client, never the raw client.
       return db.$transaction(async (tx) => {
         // The tenant client has no upsert, so find, then update or create.
@@ -115,7 +127,13 @@ export function createGithubInstallsRepo(db: TenantClient, orgId: string): Githu
         if (staleIds.length > 0) {
           await tx.projectConnection.deleteMany({ where: { id: { in: staleIds } } });
         }
-        return { integrationId, added, removed: staleIds.length + displaced };
+        const removed = staleIds.length + displaced;
+        // Same transaction as the writes above: a failed audit insert rolls the whole save back.
+        await createAuditRepo(tx, orgId).append({
+          ...audit,
+          metadata: { ...audit.metadata, added, removed },
+        });
+        return { integrationId, added, removed };
       });
     },
   };
