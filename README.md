@@ -39,6 +39,8 @@ pnpm --silent --filter @hub/server stdio
 # or, from apps/server (tsx resolves from there): node --import tsx src/index.ts --stdio
 ```
 
+**Keep the hub's secrets out of the client's config.** The client starts this process, so whatever launches it has to pass `HUB_MASTER_KEY`, `DATABASE_URL` and, for GitHub, `GITHUB_APP_PRIVATE_KEY`. Don't put them in an MCP config file the agent can read (for example a project `.mcp.json`, or `claude mcp add -e`): the model would then see the credentials the hub exists to keep from it. Point the client at a small launcher script outside the repo that loads them from your shell or a secret manager, then runs the command above.
+
 Without `--silent`, pnpm prints a banner to stdout and the client's handshake fails. Logs go to stderr. The tool list is fixed when the client connects: restart the client after connecting a provider.
 
 ## Branching

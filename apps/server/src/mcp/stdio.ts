@@ -6,6 +6,7 @@ import { createHubServer, type HubDefinitions, type LogError, type ToolContext }
 import type { Transport } from "@modelcontextprotocol/server";
 import { serveStdio, type StdioServerHandle } from "@modelcontextprotocol/server/stdio";
 import type { Caller } from "./auth.js";
+import { isClientRejection } from "./http.js";
 
 export interface StdioDeps {
   definitions: HubDefinitions<ToolContext>;
@@ -16,13 +17,24 @@ export interface StdioDeps {
   providersFor: (caller: Caller) => Promise<ReadonlySet<string>>;
   limiter: RateLimiter;
   logError: LogError;
+  /** A request the SDK refused because the client got something wrong (warn level, as on /mcp). */
+  logRejected: (error: Error) => void;
   /** Tests pass one end of InMemoryTransport.createLinkedPair(); the default is this process's stdin/stdout. */
   transport?: Transport;
 }
 
 /** Spec 2026-07-28 only: a 2025-era initialize is refused, as on /mcp. */
 export function serveHubStdio(deps: StdioDeps): StdioServerHandle {
-  const { definitions, caller, contextFor, providersFor, limiter, logError, transport } = deps;
+  const {
+    definitions,
+    caller,
+    contextFor,
+    providersFor,
+    limiter,
+    logError,
+    logRejected,
+    transport,
+  } = deps;
   return serveStdio(
     async () =>
       createHubServer({
@@ -34,7 +46,11 @@ export function serveHubStdio(deps: StdioDeps): StdioServerHandle {
       }),
     {
       legacy: "reject",
-      onerror: (error) => logError(error, { tool: "mcp_transport" }),
+      // Client mistakes are warnings; everything else is a server failure and stays at error level, as on /mcp.
+      onerror: (error) => {
+        if (isClientRejection(error)) logRejected(error);
+        else logError(error, { tool: "mcp_transport" });
+      },
       ...(transport !== undefined && { transport }),
     },
   );

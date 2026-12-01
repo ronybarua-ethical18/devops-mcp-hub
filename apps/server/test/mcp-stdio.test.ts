@@ -20,6 +20,7 @@ afterEach(async () => {
 function serve(providersFor: (c: Caller) => Promise<ReadonlySet<string>>) {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const logError = vi.fn();
+  const logRejected = vi.fn();
   const lookup = vi.fn(providersFor);
   const handle = serveHubStdio({
     definitions,
@@ -28,10 +29,11 @@ function serve(providersFor: (c: Caller) => Promise<ReadonlySet<string>>) {
     providersFor: lookup,
     limiter: createRateLimiter({ limit: 1000, windowMs: 60_000 }),
     logError,
+    logRejected,
     transport: serverSide,
   });
   closers.push(() => handle.close());
-  return { clientSide, logError, lookup };
+  return { clientSide, logError, logRejected, lookup };
 }
 
 async function connectClient(transport: InMemoryTransport): Promise<Client> {
@@ -79,8 +81,8 @@ describe("serveHubStdio", () => {
     expect(lookup).toHaveBeenCalledWith(caller);
   });
 
-  it("answers a 2025-era initialize with a JSON-RPC error, not a result", async () => {
-    const { clientSide } = serve(async () => new Set());
+  it("answers a 2025-era initialize with JSON-RPC -32022 and logs it as a client mistake, not a server error", async () => {
+    const { clientSide, logError, logRejected } = serve(async () => new Set());
     const reply = new Promise<Record<string, unknown>>((resolve) => {
       clientSide.onmessage = (message) => resolve(message as Record<string, unknown>);
     });
@@ -98,12 +100,15 @@ describe("serveHubStdio", () => {
     const message = await reply;
     expect(message["id"]).toBe(1);
     expect(message["result"]).toBeUndefined();
-    expect(message["error"]).toMatchObject({ code: expect.any(Number) });
+    // -32022: the SDK's unsupported-protocol-version code, naming the supported revisions.
+    expect(message["error"]).toMatchObject({ code: -32022 });
+    expect(logRejected).toHaveBeenCalledWith(expect.any(Error));
+    expect(logError).not.toHaveBeenCalled();
   });
 
   it("a failing provider lookup fails the opening and is logged as mcp_transport", async () => {
-    const secret = `ghs_${"q".repeat(36)}`;
-    const { clientSide, logError } = serve(() => Promise.reject(new Error(`db down ${secret}`)));
+    // Scrubbing the logged error is the logger's job (logger.test.ts); this pins the level and the tool name.
+    const { clientSide, logError, logRejected } = serve(() => Promise.reject(new Error("db down")));
     const opened = await connectClient(clientSide)
       .then((client) => client.listTools())
       .then(
@@ -112,5 +117,6 @@ describe("serveHubStdio", () => {
       );
     expect(opened).toBe(false);
     expect(logError).toHaveBeenCalledWith(expect.any(Error), { tool: "mcp_transport" });
+    expect(logRejected).not.toHaveBeenCalled();
   });
 });

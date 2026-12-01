@@ -42,7 +42,10 @@ if (stdio && env.DEV_AUTH !== undefined) {
   const logError: LogError = (error, details) => {
     logger.error({ err: error, tool: details.tool }, "mcp handler error");
   };
-  const handle = serveHubStdio({ ...deps, caller: env.DEV_AUTH, logError });
+  const logRejected = (error: Error) => {
+    logger.warn({ err: error }, "mcp request rejected");
+  };
+  const handle = serveHubStdio({ ...deps, caller: env.DEV_AUTH, logError, logRejected });
   logger.info("hub ready on stdio");
 
   // The client leaving (stdin ends or closes, stdout breaks) or a signal ends the connection. Prisma would
