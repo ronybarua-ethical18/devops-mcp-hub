@@ -1,9 +1,13 @@
 // Builds what both ways of serving the hub share (/mcp over HTTP and --stdio): checked tool definitions, the per-org
-// tool context, the visible-provider lookup and the rate limiter. One place, so the two modes can't drift apart.
+// tool context, the visible-provider lookup and the rate limiter; plus the GitHub install pieces the HTTP routes use.
 
-import { createRateLimiter, type RateLimiter } from "@hub/core";
+import { createRateLimiter, linkGithubInstallation, type RateLimiter } from "@hub/core";
 import { forOrg, type PrismaClient, type ProviderName } from "@hub/db";
-import { createGithubClient, createInstallationTokenProvider } from "@hub/integrations";
+import {
+  createGithubApp,
+  createGithubClient,
+  createInstallationTokenProvider,
+} from "@hub/integrations";
 import {
   checkDefinitions,
   hubResources,
@@ -12,6 +16,8 @@ import {
   type ToolContext,
 } from "@hub/mcp";
 import type { Env } from "./env.js";
+import type { GithubInstallDeps } from "./github/routes.js";
+import { createInstallStates } from "./github/state.js";
 import type { Caller } from "./mcp/auth.js";
 import { createContextFactory, createProvidersLookup } from "./mcp/context.js";
 
@@ -25,12 +31,33 @@ export interface HubDeps {
   limiter: RateLimiter;
 }
 
-/** Tool definitions are checked here, once at startup. */
-export function buildHubDeps(env: Env, prisma: PrismaClient): HubDeps {
+/** Tool definitions are checked here, once at startup. `githubInstall` is unset without a GitHub App. */
+export function buildHubDeps(
+  env: Env,
+  prisma: PrismaClient,
+): HubDeps & { githubInstall: GithubInstallDeps | undefined } {
+  const config = env.GITHUB_APP;
   const github =
-    env.GITHUB_APP === undefined
+    config === undefined
       ? undefined
-      : createGithubClient({ tokens: createInstallationTokenProvider(env.GITHUB_APP) });
+      : createGithubClient({ tokens: createInstallationTokenProvider(config) });
+  const githubApp = config === undefined ? undefined : createGithubApp(config);
+  // The install routes link an installation for the org in the signed state, through that org's own repositories.
+  const githubInstall: GithubInstallDeps | undefined =
+    config === undefined || github === undefined || githubApp === undefined
+      ? undefined
+      : {
+          appSlug: config.slug,
+          states: createInstallStates(env.HUB_MASTER_KEY),
+          linkFor: (orgId) => (input) => {
+            const repos = forOrg(prisma, orgId, { master: env.HUB_MASTER_KEY });
+            const deps = { installs: repos.githubInstalls, audit: repos.audit };
+            return linkGithubInstallation(
+              { ...deps, app: githubApp, github, appId: config.appId },
+              input,
+            );
+          },
+        };
   // Each caller sees hub_* plus the providers its org has connected and this server can reach.
   // Without a GitHub App, GitHub is unreachable, so its tools and the commit resource are never shown.
   const reachable: ReadonlySet<ProviderName> = new Set(github === undefined ? [] : ["github"]);
@@ -44,5 +71,6 @@ export function buildHubDeps(env: Env, prisma: PrismaClient): HubDeps {
       reachable,
     }),
     limiter: createRateLimiter(RATE_LIMIT),
+    githubInstall,
   };
 }

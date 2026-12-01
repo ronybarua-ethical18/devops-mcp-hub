@@ -8,6 +8,14 @@ export const installationTokenSchema = z.object({
   expires_at: z.string().min(1),
 });
 
+export const installationSchema = z.object({
+  id: z.number().int(),
+  app_id: z.number().int(),
+  account: z.object({ login: z.string(), type: z.enum(["User", "Organization"]) }),
+  repository_selection: z.enum(["all", "selected"]),
+  suspended_at: z.string().nullable(),
+});
+
 const repoSchema = z.object({
   id: z.number().int(),
   name: z.string(),

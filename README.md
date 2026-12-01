@@ -1,4 +1,5 @@
-<!-- The front page of the repo: what the hub is, how the code is laid out, how to run it and how work is branched.
+<!-- The front page of the repo: what the hub is, how the code is laid out, how to run it (over stdio, and connecting
+     GitHub in development) and how work is branched.
      Start here; the roadmap gates at the bottom say what each phase must prove. -->
 
 # DevOps MCP Hub
@@ -42,6 +43,15 @@ pnpm --silent --filter @hub/server stdio
 **Keep the hub's secrets out of the client's config.** The client starts this process, so whatever launches it has to pass `HUB_MASTER_KEY`, `DATABASE_URL` and, for GitHub, `GITHUB_APP_PRIVATE_KEY`. Don't put them in an MCP config file the agent can read (for example a project `.mcp.json`, or `claude mcp add -e`): the model would then see the credentials the hub exists to keep from it. Point the client at a small launcher script outside the repo that loads them from your shell or a secret manager, then runs the command above.
 
 Without `--silent`, pnpm prints a banner to stdout and the client's handshake fails. Logs go to stderr. The tool list is fixed when the client connects: restart the client after connecting a provider.
+
+## Connect GitHub (development)
+
+The hub reaches GitHub through a GitHub App that you create once. Until #4 adds sign-in, connecting it works only with dev auth.
+
+1. Create a GitHub App (GitHub → Settings → Developer settings → GitHub Apps). Repository permissions: Contents and Metadata read-only, Pull requests read-only. Set its **Setup URL** to `http://localhost:4000/github/setup`. Note the App ID and slug (the last part of `https://github.com/apps/<slug>`), and generate a private key.
+2. Set `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` and `GITHUB_APP_SLUG` in the server's environment. All three are required together: the server refuses to start with only some of them, so an existing setup with just the ID and key needs `GITHUB_APP_SLUG` added.
+3. Start the server with dev auth (`NODE_ENV=development` plus `DEV_AUTH_ORG_ID` / `DEV_AUTH_USER_ID`) and open `http://localhost:4000/github/install`.
+4. Pick the repositories on GitHub. You land back on the hub, and the page says how many repositories were connected. MCP clients of that org now see the GitHub tools.
 
 ## Branching
 

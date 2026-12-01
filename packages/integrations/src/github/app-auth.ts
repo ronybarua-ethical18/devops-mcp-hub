@@ -37,18 +37,14 @@ export interface InstallationTokenProviderOptions {
 const JWT_BACKDATE_SECONDS = 60;
 const JWT_LIFETIME_SECONDS = 9 * 60;
 
-export function createInstallationTokenProvider(
-  options: InstallationTokenProviderOptions,
-): InstallationTokenProvider {
-  const {
-    appId,
-    baseUrl = DEFAULT_BASE_URL,
-    timeoutMs = DEFAULT_TIMEOUT_MS,
-    now = Date.now,
-    refreshMarginMs = 5 * 60_000,
-  } = options;
-  const cache = new Map<string, { token: string; expiresAtMs: number }>();
-  const inflight = new Map<string, Promise<string>>();
+/**
+ * Returns a function that signs a fresh short-lived App JWT on each call. The private key is
+ * parsed on first use. Failures become a GithubError with fixed text; the key never leaks.
+ */
+export function createAppJwtSigner(
+  options: Pick<InstallationTokenProviderOptions, "appId" | "privateKey" | "now">,
+): () => Promise<string> {
+  const { appId, now = Date.now } = options;
   let key: KeyObject | undefined;
 
   function privateKey(): KeyObject {
@@ -61,7 +57,7 @@ export function createInstallationTokenProvider(
     }
   }
 
-  async function appJwt(): Promise<string> {
+  return async function appJwt(): Promise<string> {
     const nowSeconds = Math.floor(now() / 1000);
     try {
       return await new SignJWT({})
@@ -74,7 +70,21 @@ export function createInstallationTokenProvider(
       if (error instanceof GithubError) throw error;
       throw new GithubError("unauthorized", { detail: "could not sign the App JWT" });
     }
-  }
+  };
+}
+
+export function createInstallationTokenProvider(
+  options: InstallationTokenProviderOptions,
+): InstallationTokenProvider {
+  const {
+    baseUrl = DEFAULT_BASE_URL,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    now = Date.now,
+    refreshMarginMs = 5 * 60_000,
+  } = options;
+  const cache = new Map<string, { token: string; expiresAtMs: number }>();
+  const inflight = new Map<string, Promise<string>>();
+  const appJwt = createAppJwtSigner({ ...options, now });
 
   async function mint(installationId: string): Promise<string> {
     const jwt = await appJwt();

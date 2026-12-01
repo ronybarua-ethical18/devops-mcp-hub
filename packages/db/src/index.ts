@@ -5,6 +5,7 @@ export { parseMasterKey, type MasterKey } from "./crypto/envelope.js";
 export { forOrg, type OrgRepositories, type RepoDeps } from "./repositories/index.js";
 export type { AuditEventInput, AuditRepo } from "./repositories/audit.js";
 export type { ConnectionsRepo, RepoConnection } from "./repositories/connections.js";
+export type { GithubInstallsRepo } from "./repositories/github-installs.js";
 export type { CredentialsRepo, RevealContext } from "./repositories/credentials.js";
 export type {
   ActiveIntegration,

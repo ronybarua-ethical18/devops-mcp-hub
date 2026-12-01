@@ -4,6 +4,8 @@
 import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Writable } from "node:stream";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import {
   createRateLimiter,
   type CommitDetail,
@@ -24,7 +26,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApp, type App } from "../src/app.js";
 import { createLogger } from "../src/logger.js";
 import { createDevAuthenticator, type McpAuthenticator } from "../src/mcp/auth.js";
-import { isClientRejection } from "../src/mcp/http.js";
+import { createMcpApp, isClientRejection } from "../src/mcp/http.js";
 
 const caller = { orgId: "11111111-1111-4111-8111-111111111111", userId: "user_1" };
 
@@ -515,6 +517,12 @@ describe("per-tenant visibility and toolsListChanged", () => {
     const { url, app } = await start();
     const c = await client(url);
     await c.listen({ toolsListChanged: true });
+    // A garbage collection must not cut the link between shutdown and the open stream (undici holds it via a WeakRef).
+    setFlagsFromString("--expose-gc");
+    const gc = runInNewContext("gc") as () => void;
+    gc();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    gc();
     const started = Date.now();
     await app.close();
     expect(Date.now() - started).toBeLessThan(2000);
@@ -547,5 +555,49 @@ describe("per-tenant visibility and toolsListChanged", () => {
     const failure = records.find((r) => r["level"] === 50 && r["msg"] === "mcp handler error");
     expect(failure?.["tool"]).toBe("mcp_transport");
     expect(JSON.stringify(records)).not.toContain(secret);
+  });
+});
+
+describe("listen request pins", () => {
+  /** The MCP Hono app alone, reached through the SDK client's fetch, so a test can read the pin count. */
+  async function direct() {
+    const mcp = createMcpApp({
+      definitions: checkDefinitions({ tools: hubTools, resources: hubResources }),
+      authenticator: createDevAuthenticator(caller),
+      contextFor: (c): ToolContext => ({ auth: c, github: fakeGithub() }),
+      providersFor: async () => new Set(["github"]),
+      limiter: createRateLimiter({ limit: 1000, windowMs: 60_000 }),
+      allowedHosts: ["localhost"],
+      logError: () => undefined,
+      logRejected: () => undefined,
+    });
+    // A bare Request has no Host header; the Host check needs one.
+    const viaApp: typeof fetch = async (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("host", "localhost");
+      return mcp.app.fetch(new Request(input, { ...init, headers }));
+    };
+    return { mcp, c: await client("http://localhost/mcp", viaApp) };
+  }
+
+  it("releases the pin when the server ends a listen stream itself (a filter it honors nothing of)", async () => {
+    const { mcp, c } = await direct();
+    for (let i = 0; i < 3; i += 1) {
+      const sub = await c.listen({ promptsListChanged: true });
+      expect(sub.honoredFilter).toEqual({});
+      await sub.closed;
+    }
+    expect(mcp.pinnedListenCount()).toBe(0);
+    await mcp.close();
+  });
+
+  it("holds the pin while a stream is open and releases it on shutdown", async () => {
+    const { mcp, c } = await direct();
+    const sub = await c.listen({ toolsListChanged: true });
+    expect(mcp.pinnedListenCount()).toBe(1);
+    mcp.endListenStreams();
+    await sub.closed;
+    expect(mcp.pinnedListenCount()).toBe(0);
+    await mcp.close();
   });
 });

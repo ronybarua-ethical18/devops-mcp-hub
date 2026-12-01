@@ -1,5 +1,5 @@
-// The server's entry point: checks the environment and builds the shared dependencies once, then serves the hub
-// over HTTP (Fastify, /mcp) by default, or over stdin/stdout with --stdio for a local client acting as the dev caller.
+// The server's entry point: checks the environment and builds the shared dependencies once, then serves the hub over
+// HTTP (Fastify: /mcp and the GitHub install routes) by default, or over stdin/stdout with --stdio for a local client.
 
 import { createPrisma } from "@hub/db";
 import type { LogError } from "@hub/mcp";
@@ -36,7 +36,7 @@ if (stdio && env.DEV_AUTH === undefined) {
 // On stdio, stdout belongs to the protocol: one log line there would break the client.
 const logger = createLogger({ level: env.LOG_LEVEL }, stdio ? pino.destination(2) : undefined);
 const prisma = createPrisma(env.DATABASE_URL);
-const deps = buildHubDeps(env, prisma);
+const { githubInstall, ...deps } = buildHubDeps(env, prisma);
 
 if (stdio && env.DEV_AUTH !== undefined) {
   const logError: LogError = (error, details) => {
@@ -72,6 +72,8 @@ if (stdio && env.DEV_AUTH !== undefined) {
       authenticator: env.DEV_AUTH === undefined ? undefined : createDevAuthenticator(env.DEV_AUTH),
       allowedHosts: env.MCP_ALLOWED_HOSTS,
     },
+    // /github/install and /github/setup exist only with a GitHub App; /github/install also needs a caller (dev auth).
+    ...(githubInstall === undefined ? {} : { github: githubInstall }),
     onClose: () => prisma.$disconnect(),
   });
 

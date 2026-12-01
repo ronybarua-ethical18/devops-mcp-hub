@@ -1,5 +1,5 @@
-// Builds the Fastify app: the trace-id hook, /health, /mcp forwarded untouched to the MCP Hono app, and
-// app.mcpProvidersChanged(orgId) for whatever connects a provider. index.ts passes real dependencies; tests pass fakes.
+// Builds the Fastify app: the trace-id hook, /health, /mcp forwarded untouched to the MCP Hono app, the GitHub install
+// routes when GitHub is configured, and app.mcpProvidersChanged(orgId). index.ts passes real dependencies; tests pass fakes.
 
 import { randomUUID } from "node:crypto";
 import { getRequestListener } from "@hono/node-server";
@@ -7,6 +7,7 @@ import { HUB_NAME } from "@hub/core";
 import type { LogError } from "@hub/mcp";
 import Fastify from "fastify";
 import type { Logger } from "pino";
+import { githubInstallRoutes, type GithubInstallDeps } from "./github/routes.js";
 import { runWithTrace } from "./logger.js";
 import { createMcpApp, type McpAppDeps } from "./mcp/http.js";
 
@@ -14,6 +15,8 @@ export interface AppDeps {
   logger: Logger;
   /** Everything /mcp needs except the log functions, which buildApp ties to the app's logger. */
   mcp: Omit<McpAppDeps, "logError" | "logRejected">;
+  /** The GitHub App install routes; unset when GitHub is not configured, and then the routes don't exist. */
+  github?: GithubInstallDeps;
   /** Runs after the MCP handler is closed, e.g. to disconnect Prisma. */
   onClose?: () => Promise<void>;
 }
@@ -71,6 +74,20 @@ export function buildApp(deps: AppDeps) {
     await deps.onClose?.();
   });
 
-  // Sends toolsListChanged to the org's open subscriptions/listen streams only (the install flow, task 10, calls it).
-  return app.decorate("mcpProvidersChanged", mcp.providersChanged);
+  // Sends toolsListChanged to the org's open subscriptions/listen streams only (the install flow calls it).
+  app.decorate("mcpProvidersChanged", mcp.providersChanged);
+
+  if (deps.github !== undefined) {
+    app.register(
+      githubInstallRoutes({
+        ...deps.github,
+        // Same caller check as /mcp: today dev auth only, so without it /github/install answers 401.
+        authenticator: deps.mcp.authenticator,
+        // Through the decorator, so the install flow and other callers share one notice path.
+        providersChanged: (orgId) =>
+          app.getDecorator<(orgId: string) => void>("mcpProvidersChanged")(orgId),
+      }),
+    );
+  }
+  return app;
 }
