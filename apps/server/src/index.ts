@@ -56,7 +56,8 @@ if (stdio && env.DEV_AUTH !== undefined) {
   });
   process.stdin.once("end", stop);
   process.stdin.once("close", stop);
-  process.stdout.once("error", stop);
+  // on, not once: after the client vanishes every write fails with EPIPE, and an unhandled one would crash the exit.
+  process.stdout.on("error", stop);
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
 } else {
