@@ -1,3 +1,6 @@
+<!-- The front page of the repo: what the hub is, how the code is laid out, how to run it and how work is branched.
+     Start here; the roadmap gates at the bottom say what each phase must prove. -->
+
 # DevOps MCP Hub
 
 An MCP gateway that lets AI agents investigate bad deployments across GitHub, Vercel, Sentry and PostgreSQL, with tenant isolation, human approval and a full audit trail.
@@ -26,6 +29,19 @@ docs/adr/                  architecture decision records
 docs/threat-model.md       MCP-specific threat table
 tests/                     protocol, authorization, security, e2e
 ```
+
+## Run over stdio
+
+A local MCP client can start the hub as a child process instead of calling `/mcp`. It needs the usual environment plus `NODE_ENV=development` (or `test`) and `DEV_AUTH_ORG_ID` / `DEV_AUTH_USER_ID`: stdio carries no token, so every call acts as that dev caller. Launch it so that nothing but the protocol reaches stdout:
+
+```
+pnpm --silent --filter @hub/server stdio
+# or, from apps/server (tsx resolves from there): node --import tsx src/index.ts --stdio
+```
+
+**Keep the hub's secrets out of the client's config.** The client starts this process, so whatever launches it has to pass `HUB_MASTER_KEY`, `DATABASE_URL` and, for GitHub, `GITHUB_APP_PRIVATE_KEY`. Don't put them in an MCP config file the agent can read (for example a project `.mcp.json`, or `claude mcp add -e`): the model would then see the credentials the hub exists to keep from it. Point the client at a small launcher script outside the repo that loads them from your shell or a secret manager, then runs the command above.
+
+Without `--silent`, pnpm prints a banner to stdout and the client's handshake fails. Logs go to stderr. The tool list is fixed when the client connects: restart the client after connecting a provider.
 
 ## Branching
 
