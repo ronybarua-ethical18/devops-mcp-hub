@@ -7,3 +7,4 @@ dist/
 .turbo/
 docs/reference/
 .superpowers/
+packages/mcp/test/__snapshots__/
