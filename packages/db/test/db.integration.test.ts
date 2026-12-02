@@ -10,6 +10,8 @@ import { createTenantClient } from "../src/tenant/client.js";
 // audit_events rows cannot be deleted (append-only trigger), so seeded orgs are left behind.
 const url = process.env["TEST_DATABASE_URL"];
 const master = parseMasterKey(randomBytes(32).toString("base64"));
+// Every query is a round trip to a remote Neon branch, so tests that run many of them need more than Vitest's 5 s.
+const SLOW_TEST_MS = 30_000;
 
 describe.skipIf(!url)("tenant isolation and credentials against Postgres", () => {
   const prisma = createPrisma(url ?? "");
@@ -116,20 +118,26 @@ describe.skipIf(!url)("tenant isolation and credentials against Postgres", () =>
     );
   });
 
-  it("rejects UPDATE, DELETE and TRUNCATE of audit_events at the database", async () => {
-    await forOrg(prisma, ids.orgA, deps).audit.append({
-      actorId: "u1",
-      action: "test.append",
-      target: "x",
-      outcome: "ok",
-      traceId: run,
-    });
-    await expect(prisma.$executeRaw`UPDATE audit_events SET action = 'x'`).rejects.toThrow(
-      /append-only/,
-    );
-    await expect(prisma.$executeRaw`DELETE FROM audit_events`).rejects.toThrow(/append-only/);
-    await expect(prisma.$executeRawUnsafe("TRUNCATE audit_events")).rejects.toThrow(/append-only/);
-  });
+  it(
+    "rejects UPDATE, DELETE and TRUNCATE of audit_events at the database",
+    async () => {
+      await forOrg(prisma, ids.orgA, deps).audit.append({
+        actorId: "u1",
+        action: "test.append",
+        target: "x",
+        outcome: "ok",
+        traceId: run,
+      });
+      await expect(prisma.$executeRaw`UPDATE audit_events SET action = 'x'`).rejects.toThrow(
+        /append-only/,
+      );
+      await expect(prisma.$executeRaw`DELETE FROM audit_events`).rejects.toThrow(/append-only/);
+      await expect(prisma.$executeRawUnsafe("TRUNCATE audit_events")).rejects.toThrow(
+        /append-only/,
+      );
+    },
+    SLOW_TEST_MS,
+  );
 });
 
 describe.skipIf(!url)("integration and connection reads against Postgres", () => {
@@ -392,58 +400,66 @@ describe.skipIf(!url)("github install re-sync against Postgres", () => {
     await prisma.$disconnect();
   });
 
-  it("a reinstall in org A takes over only org A's rows, inside the transaction", async () => {
-    const result = await forOrg(prisma, ids.orgA, deps).githubInstalls.save({
-      installationId: "3002",
-      repos: ["acme/api"],
-      audit: {
-        actorId: "github-setup",
-        action: "github.installation_linked",
-        target: "github:installation:3002",
-        outcome: "ok",
-        traceId: `trace-${run}`,
-        metadata: { repos: 1, setupAction: "install" },
-      },
-    });
-    expect(result.added).toBe(1);
-    expect(result.removed).toBe(1);
+  it(
+    "a reinstall in org A takes over only org A's rows, inside the transaction",
+    async () => {
+      const result = await forOrg(prisma, ids.orgA, deps).githubInstalls.save({
+        installationId: "3002",
+        repos: ["acme/api"],
+        audit: {
+          actorId: "github-setup",
+          action: "github.installation_linked",
+          target: "github:installation:3002",
+          outcome: "ok",
+          traceId: `trace-${run}`,
+          metadata: { repos: 1, setupAction: "install" },
+        },
+      });
+      expect(result.added).toBe(1);
+      expect(result.removed).toBe(1);
 
-    // Org B: integration, project and connection untouched.
-    const integrationB = await prisma.integration.findUniqueOrThrow({
-      where: { id: ids.integrationB },
-    });
-    expect(integrationB.status).toBe("active");
-    expect(integrationB.externalAccountId).toBe("4001");
-    const projectsB = await prisma.project.findMany({ where: { orgId: ids.orgB } });
-    expect(projectsB.map((p) => p.id)).toEqual([ids.projectB]);
-    const connectionsB = await prisma.projectConnection.findMany({ where: { orgId: ids.orgB } });
-    expect(connectionsB.map((c) => [c.id, c.integrationId, c.externalRef])).toEqual([
-      [ids.connB, ids.integrationB, "acme/api"],
-    ]);
-    const integrationsB = await prisma.integration.findMany({ where: { orgId: ids.orgB } });
-    expect(integrationsB.map((i) => i.id)).toEqual([ids.integrationB]);
+      // Org B: integration, project and connection untouched.
+      const integrationB = await prisma.integration.findUniqueOrThrow({
+        where: { id: ids.integrationB },
+      });
+      expect(integrationB.status).toBe("active");
+      expect(integrationB.externalAccountId).toBe("4001");
+      const projectsB = await prisma.project.findMany({ where: { orgId: ids.orgB } });
+      expect(projectsB.map((p) => p.id)).toEqual([ids.projectB]);
+      const connectionsB = await prisma.projectConnection.findMany({ where: { orgId: ids.orgB } });
+      expect(connectionsB.map((c) => [c.id, c.integrationId, c.externalRef])).toEqual([
+        [ids.connB, ids.integrationB, "acme/api"],
+      ]);
+      const integrationsB = await prisma.integration.findMany({ where: { orgId: ids.orgB } });
+      expect(integrationsB.map((i) => i.id)).toEqual([ids.integrationB]);
 
-    // Org A: the old installation lost its connection and is revoked; the new one holds acme/api.
-    expect(await prisma.projectConnection.findUnique({ where: { id: ids.connA } })).toBeNull();
-    const oldA = await prisma.integration.findUniqueOrThrow({ where: { id: ids.oldA } });
-    expect(oldA.status).toBe("revoked");
-    const connectionsA = await prisma.projectConnection.findMany({ where: { orgId: ids.orgA } });
-    expect(connectionsA.map((c) => [c.integrationId, c.projectId, c.externalRef])).toEqual([
-      [result.integrationId, ids.projectA, "acme/api"],
-    ]);
-    const newA = await prisma.integration.findUniqueOrThrow({
-      where: { id: result.integrationId },
-    });
-    expect([newA.orgId, newA.status, newA.externalAccountId]).toEqual([ids.orgA, "active", "3002"]);
-
-    // The audit entry was written in org A only, with the sync counts.
-    const entries = await prisma.auditEvent.findMany({ where: { traceId: `trace-${run}` } });
-    expect(entries.map((e) => [e.orgId, e.action, e.metadata])).toEqual([
-      [
+      // Org A: the old installation lost its connection and is revoked; the new one holds acme/api.
+      expect(await prisma.projectConnection.findUnique({ where: { id: ids.connA } })).toBeNull();
+      const oldA = await prisma.integration.findUniqueOrThrow({ where: { id: ids.oldA } });
+      expect(oldA.status).toBe("revoked");
+      const connectionsA = await prisma.projectConnection.findMany({ where: { orgId: ids.orgA } });
+      expect(connectionsA.map((c) => [c.integrationId, c.projectId, c.externalRef])).toEqual([
+        [result.integrationId, ids.projectA, "acme/api"],
+      ]);
+      const newA = await prisma.integration.findUniqueOrThrow({
+        where: { id: result.integrationId },
+      });
+      expect([newA.orgId, newA.status, newA.externalAccountId]).toEqual([
         ids.orgA,
-        "github.installation_linked",
-        { repos: 1, setupAction: "install", added: 1, removed: 1 },
-      ],
-    ]);
-  });
+        "active",
+        "3002",
+      ]);
+
+      // The audit entry was written in org A only, with the sync counts.
+      const entries = await prisma.auditEvent.findMany({ where: { traceId: `trace-${run}` } });
+      expect(entries.map((e) => [e.orgId, e.action, e.metadata])).toEqual([
+        [
+          ids.orgA,
+          "github.installation_linked",
+          { repos: 1, setupAction: "install", added: 1, removed: 1 },
+        ],
+      ]);
+    },
+    SLOW_TEST_MS,
+  );
 });
