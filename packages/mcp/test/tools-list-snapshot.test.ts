@@ -1,5 +1,5 @@
 // Locks down what a client sees from the hub: the tool list and the resource templates, exactly as the SDK client gets them.
-// If this fails, a change reached connected clients: say what changed and why in the PR, then update with `vitest -u`.
+// If this fails, a change reached connected clients: say what changed and why in the PR, then update with `pnpm --filter @hub/mcp exec vitest run -u`.
 
 import { describe, expect, it } from "vitest";
 import { hubResources } from "../src/resources/commit.js";
