@@ -1,0 +1,402 @@
+{
+  "tools": [
+    {
+      "name": "github_get_commit",
+      "title": "Get a commit",
+      "description": "Summarises one commit in a connected GitHub repo: author, date, line counts and the changed files with their status, at most 100 files. It never returns diffs. The message, author name and file names are under untrusted_content. Get the repo name from github_list_repos; find recent work with github_list_pull_requests instead of guessing SHAs.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string"
+          },
+          "sha": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "sha"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string"
+          },
+          "sha": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "authorLogin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stats": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "additions": {
+                    "type": "number"
+                  },
+                  "deletions": {
+                    "type": "number"
+                  },
+                  "total": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "additions",
+                  "deletions",
+                  "total"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string"
+                },
+                "additions": {
+                  "type": "number"
+                },
+                "deletions": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "status",
+                "additions",
+                "deletions"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "filesShown": {
+            "type": "number"
+          },
+          "filesTotal": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "untrusted_content": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "authorName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "fileNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "message",
+              "authorName",
+              "fileNames"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "repo",
+          "sha",
+          "url",
+          "authorLogin",
+          "date",
+          "stats",
+          "files",
+          "filesShown",
+          "filesTotal",
+          "truncated",
+          "untrusted_content"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "github_list_pull_requests",
+      "title": "List pull requests",
+      "description": "Lists pull requests in one connected GitHub repo: number, state, draft, author, dates and link. Titles and branch names are under untrusted_content. Get the repo name from github_list_repos. To see what one commit changed, use github_get_commit. Defaults to open pull requests; up to 50 per page; pass nextCursor back as cursor for the next page.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed",
+              "all"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "repo"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "number"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "draft": {
+                  "type": "boolean"
+                },
+                "author": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "url": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "number",
+                "state",
+                "draft",
+                "author",
+                "url",
+                "createdAt",
+                "updatedAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "untrusted_content": {
+            "type": "object",
+            "properties": {
+              "pullRequests": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "number": {
+                      "type": "number"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "headRef": {
+                      "type": "string"
+                    },
+                    "baseRef": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "number",
+                    "title",
+                    "headRef",
+                    "baseRef"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "pullRequests"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "repo",
+          "items",
+          "nextCursor",
+          "untrusted_content"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "github_list_repos",
+      "title": "List connected GitHub repos",
+      "description": "Lists the GitHub repos connected to the hub for this org, as owner/repo names. Call it first to find the repo to pass to github_list_pull_requests or github_get_commit. It shows only connected repos, not every repo on GitHub. Up to 50 per page; pass nextCursor back as cursor for the next page.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "string"
+                },
+                "projectId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "repo",
+                "projectId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "hub_whoami",
+      "title": "Who am I",
+      "description": "Shows which hub org and user this connection acts as. Use it to check that the connection works or to confirm the org before reading data. It does not list repos: use github_list_repos for that.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "orgId": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "orgId",
+          "userId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    }
+  ],
+  "resourceTemplates": [
+    {
+      "name": "github_commit",
+      "title": "GitHub commit",
+      "uriTemplate": "github://{owner}/{repo}/commits/{sha}",
+      "description": "One commit in a connected GitHub repo, as JSON: the same summary github_get_commit returns, with no diffs. Text written by other people is under untrusted_content.",
+      "mimeType": "application/json"
+    }
+  ]
+}
