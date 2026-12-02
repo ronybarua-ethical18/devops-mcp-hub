@@ -65,6 +65,46 @@ export interface McpApp {
   providersChanged: (orgId: string) => void;
   /** Ends every open listen stream, and any opened later ends at once; calls in flight are left to finish. For shutdown. */
   endListenStreams: () => void;
+  /** How many listen requests are pinned (see below). For tests: must drop to 0 once their streams end. */
+  pinnedListenCount: () => number;
+}
+
+/**
+ * The same response, but `release` runs once its body has ended, failed or been cancelled. The body is passed through
+ * as is; a response without a body is released at once.
+ */
+function releaseWhenDone(response: Response, release: () => void): Response {
+  const body = response.body;
+  if (body === null) {
+    release();
+    return response;
+  }
+  const reader = body.getReader();
+  const passThrough = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          release();
+          controller.close();
+        } else {
+          controller.enqueue(value);
+        }
+      } catch (error) {
+        release();
+        controller.error(error);
+      }
+    },
+    cancel(reason) {
+      release();
+      return reader.cancel(reason);
+    },
+  });
+  return new Response(passThrough, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
 }
 
 /** A listen stream lives until its request's signal aborts; this ties that signal to shutdown too. */
@@ -103,6 +143,11 @@ export function createMcpApp(deps: McpAppDeps): McpApp {
   // The SDK's default bus would deliver one org's change events to every org's listen streams.
   const bus = createOrgEventBus((error) => logError(error, { tool: "mcp_listen" }));
   const shutdown = new AbortController();
+  // The SDK keeps only a listen request's signal. The Request copy below owns the controller behind that signal, and the
+  // listener undici puts on our combined signal reaches it only through a WeakRef. Once the copy is collected, shutdown
+  // no longer reaches the stream and close() hangs. So each copy is pinned here (its body wrapper's release closure also
+  // refers to it) until its response body ends, fails or is cancelled, or until shutdown.
+  const pinnedListens = new Set<Request>();
 
   const handler = createMcpHandler(
     // Also runs for subscriptions/listen, where the SDK only reads the capabilities and closes the server.
@@ -154,24 +199,36 @@ export function createMcpApp(deps: McpAppDeps): McpApp {
     const parsedBody: unknown = (c.var as Record<string, unknown>)["parsedBody"];
     // The org in scope is what a listen stream opened by this request is filed under.
     // A copy without the body (the SDK uses parsedBody) whose signal also aborts on shutdown.
-    const request = isListen(parsedBody)
+    const listen = isListen(parsedBody)
       ? new Request(c.req.raw.url, {
           method: c.req.raw.method,
           headers: c.req.raw.headers,
           signal: AbortSignal.any([c.req.raw.signal, shutdown.signal]),
         })
-      : c.req.raw;
-    return bus.runAs(caller.orgId, () =>
-      handler.fetch(request, {
-        parsedBody,
-        authInfo: {
-          token: "",
-          clientId: caller.userId,
-          scopes: [],
-          extra: { orgId: caller.orgId, userId: caller.userId },
-        },
-      }),
-    );
+      : undefined;
+    const request = listen ?? c.req.raw;
+    if (listen !== undefined && !shutdown.signal.aborted) pinnedListens.add(listen);
+    const release = () => {
+      if (listen !== undefined) pinnedListens.delete(listen);
+    };
+    let response: Response;
+    try {
+      response = await bus.runAs(caller.orgId, () =>
+        handler.fetch(request, {
+          parsedBody,
+          authInfo: {
+            token: "",
+            clientId: caller.userId,
+            scopes: [],
+            extra: { orgId: caller.orgId, userId: caller.userId },
+          },
+        }),
+      );
+    } catch (error) {
+      release();
+      throw error;
+    }
+    return listen === undefined ? response : releaseWhenDone(response, release);
   });
 
   return {
@@ -181,6 +238,11 @@ export function createMcpApp(deps: McpAppDeps): McpApp {
       bus.publishTo(orgId, { kind: "tools_list_changed" });
       bus.publishTo(orgId, { kind: "resources_list_changed" });
     },
-    endListenStreams: () => shutdown.abort(),
+    endListenStreams: () => {
+      // Abort runs its listeners synchronously, so every open stream has been told to end before the pins go.
+      shutdown.abort();
+      pinnedListens.clear();
+    },
+    pinnedListenCount: () => pinnedListens.size,
   };
 }

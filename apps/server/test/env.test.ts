@@ -1,5 +1,5 @@
 // Tests for env.ts: valid settings load, bad or missing ones stop the server.
-// Also proves the error message names the broken variables but never shows their values.
+// Also proves the error message names the broken variables but never shows their values, and groups are all-or-nothing.
 
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
@@ -88,41 +88,65 @@ describe("loadEnv", () => {
   describe("GitHub App settings", () => {
     const pem = "-----BEGIN RSA PRIVATE KEY-----\nMIIEFAKEBODY\n-----END RSA PRIVATE KEY-----";
 
-    it("leaves GitHub unset when neither variable is given", () => {
+    it("leaves GitHub unset when no variable is given", () => {
       expect(loadEnv(valid).GITHUB_APP).toBeUndefined();
     });
 
-    it("loads the app id and key, turning escaped \\n into real newlines", () => {
+    const app = {
+      GITHUB_APP_ID: "123456",
+      GITHUB_APP_PRIVATE_KEY: pem,
+      GITHUB_APP_SLUG: "hub-dev",
+    };
+
+    it("loads the app id, key and slug, turning escaped \\n into real newlines", () => {
       const env = loadEnv({
         ...valid,
-        GITHUB_APP_ID: "123456",
+        ...app,
         GITHUB_APP_PRIVATE_KEY: pem.replaceAll("\n", "\\n"),
       });
-      expect(env.GITHUB_APP).toEqual({ appId: "123456", privateKey: pem });
+      expect(env.GITHUB_APP).toEqual({ appId: "123456", privateKey: pem, slug: "hub-dev" });
     });
 
-    it("needs both variables or neither", () => {
+    it("needs all three variables or none, naming each missing one", () => {
       expect(failure({ ...valid, GITHUB_APP_ID: "123456" }).variables).toEqual([
         "GITHUB_APP_PRIVATE_KEY",
+        "GITHUB_APP_SLUG",
       ]);
       expect(failure({ ...valid, GITHUB_APP_PRIVATE_KEY: pem }).variables).toEqual([
         "GITHUB_APP_ID",
+        "GITHUB_APP_SLUG",
+      ]);
+      expect(failure({ ...valid, ...app, GITHUB_APP_SLUG: undefined }).variables).toEqual([
+        "GITHUB_APP_SLUG",
+      ]);
+      expect(failure({ ...valid, GITHUB_APP_SLUG: "hub-dev" }).variables).toEqual([
+        "GITHUB_APP_ID",
+        "GITHUB_APP_PRIVATE_KEY",
       ]);
     });
 
     it("rejects a non-numeric app id and a key that is not a PEM private key", () => {
+      expect(failure({ ...valid, ...app, GITHUB_APP_ID: "abc" }).variables).toEqual([
+        "GITHUB_APP_ID",
+      ]);
       expect(
-        failure({ ...valid, GITHUB_APP_ID: "abc", GITHUB_APP_PRIVATE_KEY: pem }).variables,
-      ).toEqual(["GITHUB_APP_ID"]);
-      expect(
-        failure({ ...valid, GITHUB_APP_ID: "1", GITHUB_APP_PRIVATE_KEY: "not-a-key-SECRETKEY" })
-          .variables,
+        failure({ ...valid, ...app, GITHUB_APP_PRIVATE_KEY: "not-a-key-SECRETKEY" }).variables,
       ).toEqual(["GITHUB_APP_PRIVATE_KEY"]);
     });
+
+    it.each(["", "Hub-Dev", "hub_dev", "hub/dev", "../evil", "hub dev"])(
+      "rejects the app slug %j",
+      (GITHUB_APP_SLUG) => {
+        expect(failure({ ...valid, ...app, GITHUB_APP_SLUG }).variables).toEqual([
+          "GITHUB_APP_SLUG",
+        ]);
+      },
+    );
 
     it("never echoes the private key in an error", () => {
       const error = failure({
         ...valid,
+        GITHUB_APP_SLUG: "hub-dev",
         GITHUB_APP_ID: "1",
         GITHUB_APP_PRIVATE_KEY: "oops-SECRETKEY",
       });

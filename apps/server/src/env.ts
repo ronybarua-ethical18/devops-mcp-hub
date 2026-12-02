@@ -11,7 +11,7 @@ export interface Env {
   DATABASE_URL: string;
   HUB_MASTER_KEY: MasterKey;
   /** GitHub App identity. Unset means GitHub is not configured and its tools stay hidden. */
-  GITHUB_APP?: { appId: string; privateKey: string };
+  GITHUB_APP?: { appId: string; privateKey: string; slug: string };
   /** Fixed tenant for local development only. Never set in production (Phase 4 adds real auth). */
   DEV_AUTH?: { orgId: string; userId: string };
   /** Hostnames /mcp accepts in Host and Origin (DNS rebinding protection). */
@@ -76,22 +76,27 @@ const schema = z
     }),
     GITHUB_APP_ID: z.string().regex(/^\d+$/).optional(),
     GITHUB_APP_PRIVATE_KEY: pemPrivateKey.optional(),
+    // The App's URL name (github.com/apps/<slug>); the install route builds its redirect from it.
+    GITHUB_APP_SLUG: z
+      .string()
+      .regex(/^[a-z0-9-]+$/)
+      .optional(),
     DEV_AUTH_ORG_ID: z.uuid().optional(),
     DEV_AUTH_USER_ID: z.uuid().optional(),
     MCP_ALLOWED_HOSTS: hostList.optional(),
   })
   .superRefine((value, ctx) => {
     // Each group is all-or-nothing: name the missing variable, never a value.
-    const pairs = [
-      ["GITHUB_APP_ID", "GITHUB_APP_PRIVATE_KEY"],
+    const groups = [
+      ["GITHUB_APP_ID", "GITHUB_APP_PRIVATE_KEY", "GITHUB_APP_SLUG"],
       ["DEV_AUTH_ORG_ID", "DEV_AUTH_USER_ID"],
     ] as const;
-    for (const [a, b] of pairs) {
-      if (value[a] !== undefined && value[b] === undefined) {
-        ctx.addIssue({ code: "custom", path: [b], message: "required together" });
-      }
-      if (value[b] !== undefined && value[a] === undefined) {
-        ctx.addIssue({ code: "custom", path: [a], message: "required together" });
+    for (const group of groups) {
+      if (group.every((name) => value[name] === undefined)) continue;
+      for (const name of group) {
+        if (value[name] === undefined) {
+          ctx.addIssue({ code: "custom", path: [name], message: "required together" });
+        }
       }
     }
     // Dev auth fixes the tenant for every request, so it fails closed: it needs NODE_ENV set
@@ -124,6 +129,7 @@ export function loadEnv(source: Record<string, string | undefined>): Env {
     PORT,
     GITHUB_APP_ID,
     GITHUB_APP_PRIVATE_KEY,
+    GITHUB_APP_SLUG,
     DEV_AUTH_ORG_ID,
     DEV_AUTH_USER_ID,
     MCP_ALLOWED_HOSTS,
@@ -135,8 +141,16 @@ export function loadEnv(source: Record<string, string | undefined>): Env {
     PORT: PORT ?? 4000,
     MCP_ALLOWED_HOSTS: MCP_ALLOWED_HOSTS ?? DEFAULT_MCP_HOSTS,
   };
-  if (GITHUB_APP_ID !== undefined && GITHUB_APP_PRIVATE_KEY !== undefined) {
-    env.GITHUB_APP = { appId: GITHUB_APP_ID, privateKey: GITHUB_APP_PRIVATE_KEY };
+  if (
+    GITHUB_APP_ID !== undefined &&
+    GITHUB_APP_PRIVATE_KEY !== undefined &&
+    GITHUB_APP_SLUG !== undefined
+  ) {
+    env.GITHUB_APP = {
+      appId: GITHUB_APP_ID,
+      privateKey: GITHUB_APP_PRIVATE_KEY,
+      slug: GITHUB_APP_SLUG,
+    };
   }
   if (DEV_AUTH_ORG_ID !== undefined && DEV_AUTH_USER_ID !== undefined) {
     env.DEV_AUTH = { orgId: DEV_AUTH_ORG_ID, userId: DEV_AUTH_USER_ID };
