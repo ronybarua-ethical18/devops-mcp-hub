@@ -218,6 +218,22 @@ describe("GET /github/setup", () => {
     expect(changed).not.toHaveBeenCalled();
   });
 
+  it("has no HEAD route, so a prefetch can't use up the state", async () => {
+    const { app, states, link } = start();
+    const state = states.issue(orgA);
+    const head = await app.inject({
+      method: "HEAD",
+      url: setupUrl({ installation_id: INSTALLATION_ID, setup_action: "install", state }),
+    });
+    expect(head.statusCode).toBe(404);
+    expect(link).not.toHaveBeenCalled();
+    const get = await app.inject({
+      method: "GET",
+      url: setupUrl({ installation_id: INSTALLATION_ID, setup_action: "install", state }),
+    });
+    expect(get.statusCode).toBe(200);
+  });
+
   it("refuses a missing state with 400", async () => {
     const { app, link } = start();
     const res = await app.inject({

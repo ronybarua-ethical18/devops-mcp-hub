@@ -90,7 +90,8 @@ export function githubInstallRoutes(options: GithubRoutesOptions): FastifyPlugin
 
     scope.get<{ Querystring: Query }>(
       "/github/setup",
-      { logSerializers },
+      // No auto-HEAD route: a HEAD request (a link prefetch) would use up the single-use state.
+      { logSerializers, exposeHeadRoute: false },
       async (request, reply) => {
         const { state, setup_action: action, installation_id: installationId } = request.query;
         // Use the state up first, so a replay is refused even if the rest of this request fails.
