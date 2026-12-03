@@ -48,10 +48,14 @@ Without `--silent`, pnpm prints a banner to stdout and the client's handshake fa
 
 The hub reaches GitHub through a GitHub App that you create once. Until #4 adds sign-in, connecting it works only with dev auth.
 
-1. Create a GitHub App (GitHub → Settings → Developer settings → GitHub Apps). Repository permissions: Contents and Metadata read-only, Pull requests read-only. Set its **Setup URL** to `http://localhost:4000/github/setup`. Note the App ID and slug (the last part of `https://github.com/apps/<slug>`), and generate a private key.
-2. Set `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` and `GITHUB_APP_SLUG` in the server's environment. All three are required together: the server refuses to start with only some of them, so an existing setup with just the ID and key needs `GITHUB_APP_SLUG` added.
-3. Start the server with dev auth (`NODE_ENV=development` plus `DEV_AUTH_ORG_ID` / `DEV_AUTH_USER_ID`) and open `http://localhost:4000/github/install`.
-4. Pick the repositories on GitHub. You land back on the hub, and the page says how many repositories were connected. MCP clients of that org now see the GitHub tools.
+1. Create a GitHub App (GitHub → Settings → Developer settings → GitHub Apps). Repository permissions: Contents and Metadata read-only, Pull requests read-only. Set its **Setup URL** to `http://localhost:4000/github/setup`, and untick **Webhook → Active**. Note the App ID and slug (the last part of `https://github.com/apps/<slug>`), and generate a private key. Don't install it from GitHub's page: the install must start from the hub (step 5).
+2. Set `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` and `GITHUB_APP_SLUG` in `.env.local`. All three are required together: the server refuses to start with only some of them, so an existing setup with just the ID and key needs `GITHUB_APP_SLUG` added. Also set `NODE_ENV=development`, `DEV_AUTH_ORG_ID` and `DEV_AUTH_USER_ID` (two UUIDs), and check that `DATABASE_URL` is your development database, not the `.env.example` placeholder.
+3. Create the dev org once in that database. Nothing creates it, and the install's rows must point at it:
+   `INSERT INTO organizations (id, name, slug) VALUES ('<DEV_AUTH_ORG_ID>', 'Dev org', 'dev-org') ON CONFLICT (id) DO NOTHING;`
+4. Start the server. It does not read `.env.local` by itself: `cd apps/server && node --env-file=../../.env.local --import tsx src/index.ts`.
+5. Open `http://localhost:4000/github/install` and pick the repositories on GitHub. You land back on the hub, and the page says how many repositories were connected. MCP clients of that org now see the GitHub tools.
+
+If the App is already installed (for example after a failed attempt), the hub link opens GitHub's settings page for that installation and does not come back to the hub. Uninstall the App there, then open the hub link again.
 
 ## Branching
 
