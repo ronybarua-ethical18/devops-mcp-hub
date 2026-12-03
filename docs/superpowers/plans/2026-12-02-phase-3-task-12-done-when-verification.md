@@ -41,7 +41,7 @@
 ## Run (Claude, after setup)
 
 1. `pnpm typecheck && pnpm test && pnpm lint && pnpm format:check`.
-2. Start the server: `pnpm --filter @hub/server dev`, port 4000. Confirm `/health` answers.
+2. Start the server as in README step 4 (it does not read `.env.local` by itself): `cd apps/server && node --env-file=../../.env.local --import tsx src/index.ts`, port 4000. Confirm `/health` answers.
 3. **Before install:** Inspector `tools/list` shows only `hub_whoami` (GitHub hidden, no installation yet).
 4. **Install (user):** open `http://localhost:4000/github/install`, pick at least two repos, and expect "GitHub connected: N repositories".
 5. **After install**, all with `npx --yes @modelcontextprotocol/inspector@2.16.0 --cli http://localhost:4000/mcp --protocol-era modern --format json`:
