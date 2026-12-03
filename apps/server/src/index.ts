@@ -5,10 +5,10 @@ import { createPrisma } from "@hub/db";
 import type { LogError } from "@hub/mcp";
 import { pino } from "pino";
 import { buildApp } from "./app.js";
-import { buildHubDeps } from "./deps.js";
+import { buildHubDeps, mcpGateFor } from "./deps.js";
 import { EnvError, loadEnv, type Env } from "./env.js";
 import { createLogger } from "./logger.js";
-import { createDevAuthenticator } from "./mcp/auth.js";
+import { metadataUrl, protectedResourceMetadata } from "./mcp/oauth.js";
 import { createStdioShutdown, serveHubStdio } from "./mcp/stdio.js";
 
 const stdio = process.argv.includes("--stdio");
@@ -68,10 +68,20 @@ if (stdio && env.DEV_AUTH !== undefined) {
     logger,
     mcp: {
       ...deps,
-      // Real token verification is issue #4. Until then /mcp works only with dev auth, and answers 401 otherwise.
-      authenticator: env.DEV_AUTH === undefined ? undefined : createDevAuthenticator(env.DEV_AUTH),
+      // Auth0 configured: tokens only (DEV_AUTH ignored). Otherwise dev auth in development and test, else 401.
+      gate: mcpGateFor(env, prisma, (reason, details) => {
+        logger.warn({ reason, ...details }, "mcp auth refused");
+      }),
       allowedHosts: env.MCP_ALLOWED_HOSTS,
     },
+    ...(env.OAUTH === undefined
+      ? {}
+      : {
+          oauthMetadata: {
+            url: metadataUrl(env.OAUTH),
+            document: protectedResourceMetadata(env.OAUTH),
+          },
+        }),
     // /github/install and /github/setup exist only with a GitHub App AND dev auth (buildHubDeps decides).
     ...(githubInstall === undefined ? {} : { githubInstall }),
     onClose: () => prisma.$disconnect(),

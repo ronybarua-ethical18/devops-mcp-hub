@@ -220,4 +220,65 @@ describe("loadEnv", () => {
       ]);
     });
   });
+
+  describe("Auth0 settings", () => {
+    const auth0 = {
+      AUTH0_ISSUER: "https://tenant.us.auth0.com/",
+      MCP_RESOURCE_URL: "http://localhost:4000/mcp",
+    };
+
+    it("leaves OAUTH unset when neither variable is given", () => {
+      expect(loadEnv(valid).OAUTH).toBeUndefined();
+    });
+
+    it("accepts the Auth0 group and exposes OAUTH", () => {
+      const env = loadEnv({ ...valid, ...auth0 });
+      expect(env.OAUTH?.issuer).toBe("https://tenant.us.auth0.com/");
+      expect(env.OAUTH?.resource).toBeInstanceOf(URL);
+      expect(env.OAUTH?.resource.href).toBe("http://localhost:4000/mcp");
+    });
+
+    it("accepts an https resource URL on any host", () => {
+      const env = loadEnv({ ...valid, ...auth0, MCP_RESOURCE_URL: "https://hub.example.com/mcp" });
+      expect(env.OAUTH?.resource.href).toBe("https://hub.example.com/mcp");
+    });
+
+    it("refuses AUTH0_ISSUER without MCP_RESOURCE_URL, naming the missing variable", () => {
+      expect(failure({ ...valid, AUTH0_ISSUER: auth0.AUTH0_ISSUER }).variables).toEqual([
+        "MCP_RESOURCE_URL",
+      ]);
+      expect(failure({ ...valid, MCP_RESOURCE_URL: auth0.MCP_RESOURCE_URL }).variables).toEqual([
+        "AUTH0_ISSUER",
+      ]);
+    });
+
+    it("refuses an http issuer", () => {
+      expect(
+        failure({ ...valid, ...auth0, AUTH0_ISSUER: "http://tenant.us.auth0.com/" }).variables,
+      ).toEqual(["AUTH0_ISSUER"]);
+    });
+
+    it("refuses an issuer without a trailing slash", () => {
+      expect(
+        failure({ ...valid, ...auth0, AUTH0_ISSUER: "https://tenant.us.auth0.com" }).variables,
+      ).toEqual(["AUTH0_ISSUER"]);
+    });
+
+    it.each([
+      "http://hub.example.com/mcp",
+      "http://localhost:4000/mcp?x=1",
+      "http://localhost:4000/mcp#frag",
+      "ftp://localhost/mcp",
+      "not a url",
+    ])("refuses the resource URL %j", (value) => {
+      expect(failure({ ...valid, ...auth0, MCP_RESOURCE_URL: value }).variables).toEqual([
+        "MCP_RESOURCE_URL",
+      ]);
+    });
+
+    it("never prints the values", () => {
+      const error = failure({ ...valid, AUTH0_ISSUER: "https://secret-tenant.example/" });
+      expect(error.message).not.toContain("secret-tenant");
+    });
+  });
 });

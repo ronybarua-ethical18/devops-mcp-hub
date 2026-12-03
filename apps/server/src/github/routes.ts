@@ -21,7 +21,7 @@ export interface GithubInstallDeps {
   linkFor: (orgId: string) => LinkInstallation;
   /**
    * Who may start an install. Deliberately its own, never /mcp's authenticator: the callback can't prove the installer
-   * owns the installation (threat-model row 5), so these routes stay dev-only until #4 decides how they authenticate.
+   * owns the installation (threat-model row 5), so these routes stay dev-only until the #7 dashboard replaces them.
    */
   authenticator: McpAuthenticator;
 }
