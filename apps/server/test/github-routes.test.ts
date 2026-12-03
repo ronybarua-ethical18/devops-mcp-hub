@@ -21,7 +21,7 @@ import type { Env } from "../src/env.js";
 import type { LinkInstallation } from "../src/github/routes.js";
 import { createInstallStates, type InstallStates } from "../src/github/state.js";
 import { createLogger } from "../src/logger.js";
-import { createDevAuthenticator, type McpAuthenticator } from "../src/mcp/auth.js";
+import { createDevAuthenticator, gateFrom, type McpAuthenticator } from "../src/mcp/auth.js";
 import { unconfiguredGithub } from "../src/mcp/context.js";
 
 const devOrg = "11111111-1111-4111-8111-111111111111";
@@ -69,10 +69,11 @@ function start(setup: Setup = {}) {
     logger: createLogger({ level: "info" }, sink),
     mcp: {
       definitions: checkDefinitions({ tools: hubTools, resources: hubResources }),
-      authenticator:
+      gate: gateFrom(
         "authenticator" in setup
-          ? setup.authenticator
+          ? (setup.authenticator ?? { authenticate: async () => null })
           : createDevAuthenticator({ orgId: devOrg, userId: "user_1" }),
+      ),
       contextFor: (c): ToolContext => ({ auth: c, github: unconfiguredGithub }),
       providersFor: setup.providersFor ?? (async () => new Set<string>()),
       limiter: createRateLimiter({ limit: 1000, windowMs: 60_000 }),
@@ -138,7 +139,7 @@ describe("install routes fail closed", () => {
     expect(githubInstall).toBeUndefined();
     const app = buildApp({
       logger: createLogger({ level: "silent" }),
-      mcp: { ...deps, authenticator: everyone, allowedHosts: ["localhost"] },
+      mcp: { ...deps, gate: gateFrom(everyone), allowedHosts: ["localhost"] },
       ...(githubInstall === undefined ? {} : { githubInstall }),
     });
     open.push(app);

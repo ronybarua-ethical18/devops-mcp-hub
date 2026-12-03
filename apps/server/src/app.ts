@@ -1,5 +1,5 @@
-// Builds the Fastify app: the trace-id hook, /health, /mcp forwarded untouched to the MCP Hono app, the dev-only GitHub
-// install routes when their deps are given, and app.mcpProvidersChanged(orgId). index.ts passes real dependencies; tests pass fakes.
+// Builds the Fastify app: the trace-id hook, /health, the OAuth protected resource metadata, /mcp forwarded to the MCP Hono
+// app, the dev-only GitHub install routes when their deps are given, and app.mcpProvidersChanged(orgId).
 
 import { randomUUID } from "node:crypto";
 import { getRequestListener } from "@hono/node-server";
@@ -17,9 +17,14 @@ export interface AppDeps {
   mcp: Omit<McpAppDeps, "logError" | "logRejected">;
   /**
    * The GitHub App install routes, with their own authenticator. Unset unless a GitHub App AND dev auth are configured;
-   * then neither /github/install nor /github/setup exists. Never falls back to `mcp.authenticator` (fail closed).
+   * then neither /github/install nor /github/setup exists. Never falls back to `mcp.gate` (fail closed).
    */
   githubInstall?: GithubInstallDeps;
+  /**
+   * The RFC 9728 document, served (public, GET) at `url`'s path and at the root well-known path, so a client finds the
+   * authorization server from a 401 alone. Set only when Auth0 is configured; built from config, never the request.
+   */
+  oauthMetadata?: { url: string; document: object };
   /** Runs after the MCP handler is closed, e.g. to disconnect Prisma. */
   onClose?: () => Promise<void>;
 }
@@ -36,6 +41,15 @@ export function buildApp(deps: AppDeps) {
   });
 
   app.get("/health", async () => ({ status: "ok", service: HUB_NAME }));
+
+  const metadata = deps.oauthMetadata;
+  if (metadata !== undefined) {
+    const paths = new Set([
+      new URL(metadata.url).pathname,
+      "/.well-known/oauth-protected-resource",
+    ]);
+    for (const path of paths) app.get(path, async () => metadata.document);
+  }
 
   // The logger scrubs token-shaped values, and the trace id comes from the active request.
   const logError: LogError = (error, details) => {
@@ -84,7 +98,7 @@ export function buildApp(deps: AppDeps) {
   if (deps.githubInstall !== undefined) {
     app.register(
       githubInstallRoutes({
-        // Carries its own authenticator: a real /mcp authenticator (#4) must not open these routes by accident.
+        // Carries its own authenticator: /mcp's OAuth gate must not open these routes by accident (#7 decides them).
         ...deps.githubInstall,
         // Through the decorator, so the install flow and other callers share one notice path.
         providersChanged: (orgId) => app.mcpProvidersChanged(orgId),
