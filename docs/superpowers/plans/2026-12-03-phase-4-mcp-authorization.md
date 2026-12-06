@@ -263,7 +263,7 @@ INSERT INTO memberships (id, org_id, user_id)
 - [ ] **Step 1 (Claude, user signs in): curl walk.** `POST /mcp` without a token → `401` and `WWW-Authenticate`; GET the metadata document; GET Auth0's `/.well-known/oauth-authorization-server`; build an authorize URL with PKCE (`S256`), `resource=http://localhost:4000/mcp`, `scope=hub:read`, and a CIMD `client_id`; the user signs in and pastes back the `code`; exchange it at `/oauth/token`; call `hub_whoami` with the token → the dev org. Record each request and response shape with tokens, codes and verifiers replaced by `<redacted>`.
 - [ ] **Step 2: Write-up #2** from step 1, in the style of `docs/writeups/01-mcp-on-the-wire.md`.
 - [ ] **Step 3 (user + Claude): Gate B run.** Claude Code, signed in through Auth0, calls `github_list_pull_requests` on a connected repo and gets PRs. Record in this plan's Results section: client version, server commit, the four checks (401 alone finds the AS; sign-in; `hub_whoami` org; PR list), and a leak check of the server log.
-- [ ] **Step 4: Docs:** finish ADR 0007, threat-model rows 4 and 5, README.
+- [ ] **Step 4: Docs:** finish ADR 0007 and README. Threat-model rows 4 and 5 were updated with the PR review fixes; recheck them against the curl walk.
 - [ ] **Step 5 (user approves the text first): issue #7.** Add two task lines: "Sign-up on first login: create the user and org from the Auth0 subject" and "Connections screen closes the install ownership gap (threat-model row 5)".
 - [ ] **Step 6: Run** `pnpm typecheck && pnpm test`, `pnpm lint`, `pnpm format:check` → all pass.
 

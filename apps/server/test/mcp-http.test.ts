@@ -710,6 +710,23 @@ describe("/mcp with Auth0 tokens", () => {
     await c.close();
   }, 10_000);
 
+  it("a listen stream stays open for a token that lives longer than Node's timer limit", async () => {
+    const { url, issuer } = await startOAuth();
+    // 30 days: Auth0's longest token lifetime. Unclamped, the expiry timer would fire after 1 ms.
+    const token = await issuer.sign({
+      sub: "auth0|a",
+      exp: Math.floor(Date.now() / 1000) + 2_592_000,
+    });
+    const c = await client(url, withToken(token));
+    const sub = await c.listen({ toolsListChanged: true });
+    const outcome = await Promise.race([
+      sub.closed.then(() => "closed"),
+      new Promise((resolve) => setTimeout(() => resolve("open"), 500)),
+    ]);
+    expect(outcome).toBe("open");
+    await c.close();
+  }, 10_000);
+
   it("the token never appears in logs", async () => {
     const { url, port, issuer, logs } = await startOAuth();
     const bad = await issuer.sign({ sub: "auth0|a", iss: "https://evil.example/" });

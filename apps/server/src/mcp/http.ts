@@ -23,6 +23,12 @@ import { createOrgEventBus } from "./org-bus.js";
 /** 1 MiB. MCP requests are small; this is also the only length cap on free-text tool inputs such as repo. */
 export const MCP_MAX_BODY_BYTES = 1_048_576;
 
+/**
+ * Node's timer limit (2^31 - 1 ms, about 24.8 days). A longer AbortSignal.timeout fires after 1 ms (and past 2^32 - 1
+ * throws), and Auth0 allows token lifetimes up to 30 days. Clamping only ends a stream earlier than its token, never later.
+ */
+const MAX_TIMER_MS = 2_147_483_647;
+
 export interface McpAppDeps {
   /** From checkDefinitions, called once at startup. */
   definitions: HubDefinitions<ToolContext>;
@@ -204,7 +210,8 @@ export function createMcpApp(deps: McpAppDeps): McpApp {
     // expires: the request was checked once, so the stream must not outlive the token it was opened with.
     const signals = [c.req.raw.signal, shutdown.signal];
     if (checked.expiresAt !== undefined) {
-      signals.push(AbortSignal.timeout(Math.max(0, checked.expiresAt * 1000 - Date.now())));
+      const untilExpiry = checked.expiresAt * 1000 - Date.now();
+      signals.push(AbortSignal.timeout(Math.min(MAX_TIMER_MS, Math.max(0, untilExpiry))));
     }
     const listen = isListen(parsedBody)
       ? new Request(c.req.raw.url, {
