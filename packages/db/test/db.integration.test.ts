@@ -1,9 +1,16 @@
-// Real-Postgres (Neon) tests: org isolation, encrypted tokens, the locked audit table, two-org GitHub install re-sync.
+// Real-Postgres (Neon) tests: org isolation, encrypted tokens, the locked audit table, two-org GitHub install re-sync,
+// and the Auth0-subject identity lookup.
 // They only run when TEST_DATABASE_URL is set; otherwise they are skipped.
 
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createPrisma, forOrg, parseMasterKey, TenantViolationError } from "../src/index.js";
+import {
+  createIdentityRepo,
+  createPrisma,
+  forOrg,
+  parseMasterKey,
+  TenantViolationError,
+} from "../src/index.js";
 import { createTenantClient } from "../src/tenant/client.js";
 
 // Runs only against a disposable Neon test branch: TEST_DATABASE_URL=<direct url> pnpm test.
@@ -459,6 +466,75 @@ describe.skipIf(!url)("github install re-sync against Postgres", () => {
           { repos: 1, setupAction: "install", added: 1, removed: 1 },
         ],
       ]);
+    },
+    SLOW_TEST_MS,
+  );
+});
+
+describe.skipIf(!url)("identity lookup against Postgres", () => {
+  const prisma = createPrisma(url ?? "");
+  const run = randomUUID().slice(0, 8);
+  const ids = { orgA: "", orgB: "", userA: "", userB: "" };
+  const subjectA = `auth0|a-${run}`;
+  const subjectB = `auth0|b-${run}`;
+
+  beforeAll(async () => {
+    const orgA = await prisma.organization.create({ data: { name: "A", slug: `ia-${run}` } });
+    const orgB = await prisma.organization.create({ data: { name: "B", slug: `ib-${run}` } });
+    const userA = await prisma.user.create({
+      data: { email: `a-${run}@example.test`, authSubject: subjectA },
+    });
+    const userB = await prisma.user.create({
+      data: { email: `b-${run}@example.test`, authSubject: subjectB },
+    });
+    await prisma.membership.create({ data: { orgId: orgA.id, userId: userA.id } });
+    await prisma.membership.create({ data: { orgId: orgB.id, userId: userB.id } });
+    Object.assign(ids, { orgA: orgA.id, orgB: orgB.id, userA: userA.id, userB: userB.id });
+  }, SLOW_TEST_MS);
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+  });
+
+  it(
+    "finds each subject's own user and org, and nothing for an unknown subject",
+    async () => {
+      const identity = createIdentityRepo(prisma);
+      await expect(identity.findCaller(subjectA)).resolves.toEqual({
+        userId: ids.userA,
+        orgId: ids.orgA,
+      });
+      await expect(identity.findCaller(subjectB)).resolves.toEqual({
+        userId: ids.userB,
+        orgId: ids.orgB,
+      });
+      await expect(identity.findCaller(`auth0|nobody-${run}`)).resolves.toBeNull();
+    },
+    SLOW_TEST_MS,
+  );
+
+  it(
+    "refuses a second user with the same subject",
+    async () => {
+      await expect(
+        prisma.user.create({ data: { email: `dup-${run}@example.test`, authSubject: subjectA } }),
+      ).rejects.toThrow();
+    },
+    SLOW_TEST_MS,
+  );
+
+  it(
+    "records a client once and bumps last_seen_at on the next visit",
+    async () => {
+      const identity = createIdentityRepo(prisma);
+      const clientId = `https://client-${run}.example.test/cimd.json`;
+      await identity.recordClient(clientId);
+      const first = await prisma.mcpClient.findUniqueOrThrow({ where: { clientId } });
+      await identity.recordClient(clientId);
+      const rows = await prisma.mcpClient.findMany({ where: { clientId } });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.lastSeenAt.getTime()).toBeGreaterThanOrEqual(first.lastSeenAt.getTime());
+      expect(rows[0]?.firstSeenAt.getTime()).toBe(first.firstSeenAt.getTime());
     },
     SLOW_TEST_MS,
   );

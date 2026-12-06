@@ -1,4 +1,4 @@
-// Reads and checks the server's environment variables (database URL, master key, GitHub App, port, MCP hosts).
+// Reads and checks the server's environment variables (database URL, master key, GitHub App, Auth0, port, MCP hosts).
 // If anything is missing or wrong the server refuses to start, and it never prints the secret values.
 
 import { parseMasterKey, type MasterKey } from "@hub/db";
@@ -12,8 +12,10 @@ export interface Env {
   HUB_MASTER_KEY: MasterKey;
   /** GitHub App identity. Unset means GitHub is not configured and its tools stay hidden. */
   GITHUB_APP?: { appId: string; privateKey: string; slug: string };
-  /** Fixed tenant for local development only. Never set in production (Phase 4 adds real auth). */
+  /** Fixed tenant for local development only. Never set in production. Ignored by /mcp once OAUTH is set. */
   DEV_AUTH?: { orgId: string; userId: string };
+  /** Auth0 issuer and the hub's MCP resource URL (the token audience). Unset means /mcp has no OAuth. */
+  OAUTH?: { issuer: string; resource: URL };
   /** Hostnames /mcp accepts in Host and Origin (DNS rebinding protection). */
   MCP_ALLOWED_HOSTS: string[];
 }
@@ -50,6 +52,23 @@ const hostList = z
   )
   .refine((names) => names.length > 0 && names.every((name) => HOSTNAME.test(name)));
 
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+// The Auth0 issuer exactly as tokens carry it: https, ending in "/".
+const issuerUrl = z.string().refine((value) => {
+  if (!URL.canParse(value) || !value.endsWith("/")) return false;
+  return new URL(value).protocol === "https:";
+});
+
+// The hub's public /mcp URL, the audience its tokens are issued for. Plain http only on a local host.
+const resourceUrl = z.string().refine((value) => {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  if (url.search !== "" || url.hash !== "" || value.includes("#")) return false;
+  if (url.protocol === "https:") return true;
+  return url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname);
+});
+
 const pemPrivateKey = z
   .string()
   .transform((value) => value.replaceAll("\\n", "\n"))
@@ -84,12 +103,15 @@ const schema = z
     DEV_AUTH_ORG_ID: z.uuid().optional(),
     DEV_AUTH_USER_ID: z.uuid().optional(),
     MCP_ALLOWED_HOSTS: hostList.optional(),
+    AUTH0_ISSUER: issuerUrl.optional(),
+    MCP_RESOURCE_URL: resourceUrl.optional(),
   })
   .superRefine((value, ctx) => {
     // Each group is all-or-nothing: name the missing variable, never a value.
     const groups = [
       ["GITHUB_APP_ID", "GITHUB_APP_PRIVATE_KEY", "GITHUB_APP_SLUG"],
       ["DEV_AUTH_ORG_ID", "DEV_AUTH_USER_ID"],
+      ["AUTH0_ISSUER", "MCP_RESOURCE_URL"],
     ] as const;
     for (const group of groups) {
       if (group.every((name) => value[name] === undefined)) continue;
@@ -133,6 +155,8 @@ export function loadEnv(source: Record<string, string | undefined>): Env {
     DEV_AUTH_ORG_ID,
     DEV_AUTH_USER_ID,
     MCP_ALLOWED_HOSTS,
+    AUTH0_ISSUER,
+    MCP_RESOURCE_URL,
     ...rest
   } = result.data;
   const env: Env = {
@@ -154,6 +178,9 @@ export function loadEnv(source: Record<string, string | undefined>): Env {
   }
   if (DEV_AUTH_ORG_ID !== undefined && DEV_AUTH_USER_ID !== undefined) {
     env.DEV_AUTH = { orgId: DEV_AUTH_ORG_ID, userId: DEV_AUTH_USER_ID };
+  }
+  if (AUTH0_ISSUER !== undefined && MCP_RESOURCE_URL !== undefined) {
+    env.OAUTH = { issuer: AUTH0_ISSUER, resource: new URL(MCP_RESOURCE_URL) };
   }
   return env;
 }

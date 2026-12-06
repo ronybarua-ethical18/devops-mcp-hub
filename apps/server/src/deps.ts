@@ -1,8 +1,8 @@
 // Builds what both ways of serving the hub share (/mcp over HTTP and --stdio): checked tool definitions, the per-org
-// tool context, the visible-provider lookup and the rate limiter; plus the dev-only GitHub install pieces for HTTP.
+// tool context, the visible-provider lookup and the rate limiter; plus /mcp's auth gate and the dev-only GitHub install pieces.
 
 import { createRateLimiter, linkGithubInstallation, type RateLimiter } from "@hub/core";
-import { forOrg, type PrismaClient, type ProviderName } from "@hub/db";
+import { createIdentityRepo, forOrg, type PrismaClient, type ProviderName } from "@hub/db";
 import {
   createGithubApp,
   createGithubClient,
@@ -15,11 +15,47 @@ import {
   type HubDefinitions,
   type ToolContext,
 } from "@hub/mcp";
+import { createRemoteJWKSet } from "jose";
 import type { Env } from "./env.js";
 import type { GithubInstallDeps } from "./github/routes.js";
 import { createInstallStates } from "./github/state.js";
-import { createDevAuthenticator, type Caller } from "./mcp/auth.js";
+import {
+  createDevAuthenticator,
+  createOAuthGate,
+  gateFrom,
+  type Caller,
+  type McpGate,
+  type OAuthGateDeps,
+} from "./mcp/auth.js";
+import { createJwtVerifier } from "./mcp/oauth.js";
 import { createContextFactory, createProvidersLookup } from "./mcp/context.js";
+
+/** How long one fetch of Auth0's signing keys may take before /mcp answers 500 (not 401). */
+const JWKS_TIMEOUT_MS = 5_000;
+
+/**
+ * /mcp's gate. Auth0 configured: the token gate, and DEV_AUTH is ignored. Otherwise DEV_AUTH (env.ts allows it only in
+ * development and test). Neither: undefined, and every /mcp request gets 401.
+ */
+export function mcpGateFor(
+  env: Env,
+  prisma: PrismaClient,
+  logAuthFailure: OAuthGateDeps["logAuthFailure"],
+): McpGate | undefined {
+  const oauth = env.OAUTH;
+  if (oauth !== undefined) {
+    const keys = createRemoteJWKSet(new URL(".well-known/jwks.json", oauth.issuer), {
+      timeoutDuration: JWKS_TIMEOUT_MS,
+    });
+    return createOAuthGate({
+      config: oauth,
+      verifier: createJwtVerifier(oauth, keys),
+      identity: createIdentityRepo(prisma),
+      logAuthFailure,
+    });
+  }
+  return env.DEV_AUTH === undefined ? undefined : gateFrom(createDevAuthenticator(env.DEV_AUTH));
+}
 
 /** Per tool, per org, per process. A client in a loop cannot use up the org's shared GitHub quota. */
 const RATE_LIMIT = { limit: 60, windowMs: 60_000 };
@@ -33,7 +69,7 @@ export interface HubDeps {
 
 /**
  * Tool definitions are checked here, once at startup. `githubInstall` is unset unless both a GitHub App and dev auth
- * are configured: the install routes are dev-only and fail closed (threat-model rows 5 and 12, revisited by #4).
+ * are configured: the install routes are dev-only and fail closed (threat-model rows 5 and 12, revisited by #7).
  */
 export function buildHubDeps(
   env: Env,

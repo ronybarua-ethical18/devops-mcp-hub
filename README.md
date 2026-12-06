@@ -1,5 +1,5 @@
-<!-- The front page of the repo: what the hub is, how the code is laid out, how to run it (over stdio, and connecting
-     GitHub in development) and how work is branched.
+<!-- The front page of the repo: what the hub is, how the code is laid out, how to run it (over stdio, connecting
+     GitHub and signing in with Auth0 in development) and how work is branched.
      Start here; the roadmap gates at the bottom say what each phase must prove. -->
 
 # DevOps MCP Hub
@@ -46,7 +46,7 @@ Without `--silent`, pnpm prints a banner to stdout and the client's handshake fa
 
 ## Connect GitHub (development)
 
-The hub reaches GitHub through a GitHub App that you create once. Until #4 adds sign-in, connecting it works only with dev auth.
+The hub reaches GitHub through a GitHub App that you create once. Connecting it works only with dev auth, even when Auth0 is set: the install routes stay dev-only until the #7 dashboard replaces them.
 
 1. Create a GitHub App (GitHub → Settings → Developer settings → GitHub Apps). Repository permissions: Contents and Metadata read-only, Pull requests read-only. Set its **Setup URL** to `http://localhost:4000/github/setup`, and untick **Webhook → Active**. Note the App ID and slug (the last part of `https://github.com/apps/<slug>`), and generate a private key. Don't install it from GitHub's page: the install must start from the hub (step 5).
 2. Set `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` and `GITHUB_APP_SLUG` in `.env.local`. All three are required together: the server refuses to start with only some of them, so an existing setup with just the ID and key needs `GITHUB_APP_SLUG` added. Also set `NODE_ENV=development`, `DEV_AUTH_ORG_ID` and `DEV_AUTH_USER_ID` (two UUIDs), and check that `DATABASE_URL` is your development database, not the `.env.example` placeholder.
@@ -56,6 +56,30 @@ The hub reaches GitHub through a GitHub App that you create once. Until #4 adds 
 5. Open `http://localhost:4000/github/install` and pick the repositories on GitHub. You land back on the hub, and the page says how many repositories were connected. MCP clients of that org now see the GitHub tools.
 
 If the App is already installed (for example after a failed attempt), the hub link opens GitHub's settings page for that installation and does not come back to the hub. Uninstall the App there, then open the hub link again.
+
+## Sign in with Auth0 (development)
+
+With Auth0 set, `/mcp` accepts only Auth0 access tokens, and `DEV_AUTH` no longer applies to it. A client finds Auth0 from the hub's `401` and signs the user in there. Why Auth0, and what the checks showed: `docs/adr/0007-hosted-authorization-server.md`. The flow step by step: `docs/writeups/02-walking-the-mcp-oauth-flow.md`.
+
+1. In an Auth0 tenant, create an API (Applications → APIs) with identifier `http://localhost:4000/mcp`, signing algorithm RS256, and one permission, `hub:read`. Turn on RBAC and "Add Permissions in the Access Token".
+2. Tenant settings (Settings → Advanced): turn on "Client ID Metadata Document Registration" and the "Resource Parameter Compatibility Profile". Leave "CIMD with Dynamic Registration" and Dynamic Client Registration off.
+3. Register each AI client you use by hand: Applications → Create Application → Import from URL. For Claude Code that is `https://claude.ai/oauth/claude-code-client-metadata`. Without this, sign-in fails with "Unknown client".
+4. On the API's Application Access tab, give that client `hub:read` for user-delegated access only (no client or anonymous access).
+5. Promote your login connection to domain level (Authentication → the connection → "Promote Connection to Domain Level"). Imported clients are third-party applications and can't use a connection that isn't.
+6. Set `AUTH0_ISSUER` (the tenant issuer, `https://<tenant>.auth0.com/` with the trailing slash) and `MCP_RESOURCE_URL` (`http://localhost:4000/mcp`) in `.env.local`, then start the server as above.
+7. Link your Auth0 user to the dev org once. Users are added by hand until Phase 7. Your `sub` is the user ID on your Auth0 user's page (`auth0|…`):
+
+   ```sql
+   INSERT INTO users (id, email, auth_subject) VALUES (gen_random_uuid(), '<your email>', '<auth0 sub>')
+     ON CONFLICT (email) DO UPDATE SET auth_subject = EXCLUDED.auth_subject;
+   INSERT INTO memberships (id, org_id, user_id)
+     SELECT gen_random_uuid(), '<DEV_AUTH_ORG_ID>', id FROM users WHERE auth_subject = '<auth0 sub>'
+     ON CONFLICT (user_id) DO NOTHING;
+   ```
+
+8. Add the hub to Claude Code with `claude mcp add --transport http hub http://localhost:4000/mcp`, then `/mcp` → hub → Authenticate. After you sign in and accept, `hub_whoami` returns your org.
+
+A valid token for a user the hub doesn't know gets `403 account_not_set_up`: run step 7 for that user.
 
 ## Branching
 

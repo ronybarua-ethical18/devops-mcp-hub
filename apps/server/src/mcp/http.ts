@@ -1,4 +1,4 @@
-// The /mcp endpoint as a Hono app: Host/Origin checks and a body limit first, then the caller, then a fresh hub MCP server
+// The /mcp endpoint as a Hono app: Host/Origin checks and a body limit first, then the auth gate, then a fresh hub MCP server
 // per request showing only the org's visible providers. Listen streams hear only their own org's change events (spec 2026-07-28 only).
 
 import type { RateLimiter } from "@hub/core";
@@ -17,17 +17,23 @@ import {
   type McpRequestContext,
 } from "@modelcontextprotocol/server";
 import type { Hono } from "hono";
-import type { Caller, McpAuthenticator } from "./auth.js";
+import type { Caller, McpGate } from "./auth.js";
 import { createOrgEventBus } from "./org-bus.js";
 
 /** 1 MiB. MCP requests are small; this is also the only length cap on free-text tool inputs such as repo. */
 export const MCP_MAX_BODY_BYTES = 1_048_576;
 
+/**
+ * Node's timer limit (2^31 - 1 ms, about 24.8 days). A longer AbortSignal.timeout fires after 1 ms (and past 2^32 - 1
+ * throws), and Auth0 allows token lifetimes up to 30 days. Clamping only ends a stream earlier than its token, never later.
+ */
+const MAX_TIMER_MS = 2_147_483_647;
+
 export interface McpAppDeps {
   /** From checkDefinitions, called once at startup. */
   definitions: HubDefinitions<ToolContext>;
   /** Unset means no way to authenticate is configured: every request gets 401. */
-  authenticator: McpAuthenticator | undefined;
+  gate: McpGate | undefined;
   contextFor: (caller: Caller) => ToolContext;
   /** Providers whose tools the caller's org may see; hub_* tools are always shown. Rejecting fails the request. */
   providersFor: (caller: Caller) => Promise<ReadonlySet<string>>;
@@ -131,7 +137,7 @@ function callerFrom(ctx: McpRequestContext): Caller {
 export function createMcpApp(deps: McpAppDeps): McpApp {
   const {
     definitions,
-    authenticator,
+    gate,
     contextFor,
     providersFor,
     limiter,
@@ -183,7 +189,7 @@ export function createMcpApp(deps: McpAppDeps): McpApp {
   });
 
   // Hono's default handler prints errors raw with console.error. Route them through logError (scrubbed, with
-  // the trace id) and answer with fixed JSON-RPC text: an authenticator error can carry a token.
+  // the trace id) and answer with fixed JSON-RPC text: an auth error can carry a token.
   app.onError((error, c) => {
     logError(error, { tool: "mcp_http" });
     return c.json(
@@ -193,17 +199,25 @@ export function createMcpApp(deps: McpAppDeps): McpApp {
   });
 
   app.all("/mcp", async (c) => {
-    const caller = authenticator === undefined ? null : await authenticator.authenticate(c.req.raw);
-    if (caller === null) return c.json(UNAUTHENTICATED, 401);
+    if (gate === undefined) return c.json(UNAUTHENTICATED, 401);
+    const checked = await gate.check(c.req.raw);
+    if (!checked.ok) return checked.response;
+    const caller = checked.caller;
     // createMcpHonoApp stores the parsed JSON body under "parsedBody"; its Hono type does not declare it.
     const parsedBody: unknown = (c.var as Record<string, unknown>)["parsedBody"];
     // The org in scope is what a listen stream opened by this request is filed under.
-    // A copy without the body (the SDK uses parsedBody) whose signal also aborts on shutdown.
+    // A copy without the body (the SDK uses parsedBody) whose signal also aborts on shutdown, and when the token
+    // expires: the request was checked once, so the stream must not outlive the token it was opened with.
+    const signals = [c.req.raw.signal, shutdown.signal];
+    if (checked.expiresAt !== undefined) {
+      const untilExpiry = checked.expiresAt * 1000 - Date.now();
+      signals.push(AbortSignal.timeout(Math.min(MAX_TIMER_MS, Math.max(0, untilExpiry))));
+    }
     const listen = isListen(parsedBody)
       ? new Request(c.req.raw.url, {
           method: c.req.raw.method,
           headers: c.req.raw.headers,
-          signal: AbortSignal.any([c.req.raw.signal, shutdown.signal]),
+          signal: AbortSignal.any(signals),
         })
       : undefined;
     const request = listen ?? c.req.raw;

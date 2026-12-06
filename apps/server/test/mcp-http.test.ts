@@ -25,8 +25,16 @@ import { UnsupportedProtocolVersionError } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApp, type App } from "../src/app.js";
 import { createLogger } from "../src/logger.js";
-import { createDevAuthenticator, type McpAuthenticator } from "../src/mcp/auth.js";
+import {
+  createDevAuthenticator,
+  createOAuthGate,
+  gateFrom,
+  type McpAuthenticator,
+  type McpGate,
+} from "../src/mcp/auth.js";
 import { createMcpApp, isClientRejection } from "../src/mcp/http.js";
+import { createJwtVerifier, metadataUrl, protectedResourceMetadata } from "../src/mcp/oauth.js";
+import { createTestIssuer, fakeIdentity, testOAuthConfig } from "./support/tokens.js";
 
 const caller = { orgId: "11111111-1111-4111-8111-111111111111", userId: "user_1" };
 
@@ -56,6 +64,10 @@ function fakeGithub(overrides: Partial<GithubReadService> = {}): GithubReadServi
 
 interface Setup {
   authenticator?: McpAuthenticator | undefined;
+  /** Overrides `authenticator`: the gate /mcp uses as is (for the OAuth gate). */
+  gate?: McpGate;
+  /** Serves the protected resource metadata, as index.ts does when Auth0 is configured. */
+  oauthMetadata?: { url: string; document: object };
   providersFor?: (c: { orgId: string; userId: string }) => Promise<ReadonlySet<string>>;
   github?: GithubReadService;
   limiter?: RateLimiter;
@@ -76,6 +88,15 @@ afterEach(async () => {
   open = [];
 });
 
+/** The test's gate: an explicit gate, else its authenticator wrapped (undefined = none), else dev auth. */
+function gateOf(setup: Setup): McpGate | undefined {
+  if (setup.gate !== undefined) return setup.gate;
+  if ("authenticator" in setup) {
+    return setup.authenticator === undefined ? undefined : gateFrom(setup.authenticator);
+  }
+  return gateFrom(createDevAuthenticator(caller));
+}
+
 async function start(setup: Setup = {}): Promise<Running> {
   const lines: string[] = [];
   const sink = new Writable({
@@ -94,13 +115,13 @@ async function start(setup: Setup = {}): Promise<Running> {
     logger: createLogger({ level: "info" }, sink),
     mcp: {
       definitions: checkDefinitions({ tools: hubTools, resources: hubResources }),
-      authenticator:
-        "authenticator" in setup ? setup.authenticator : createDevAuthenticator(caller),
+      gate: gateOf(setup),
       contextFor,
       providersFor,
       limiter: setup.limiter ?? createRateLimiter({ limit: 1000, windowMs: 60_000 }),
       allowedHosts: ["localhost", "127.0.0.1"],
     },
+    ...(setup.oauthMetadata === undefined ? {} : { oauthMetadata: setup.oauthMetadata }),
   });
   open.push(app);
   await app.listen({ port: 0, host: "127.0.0.1" });
@@ -563,7 +584,7 @@ describe("listen request pins", () => {
   async function direct() {
     const mcp = createMcpApp({
       definitions: checkDefinitions({ tools: hubTools, resources: hubResources }),
-      authenticator: createDevAuthenticator(caller),
+      gate: gateFrom(createDevAuthenticator(caller)),
       contextFor: (c): ToolContext => ({ auth: c, github: fakeGithub() }),
       providersFor: async () => new Set(["github"]),
       limiter: createRateLimiter({ limit: 1000, windowMs: 60_000 }),
@@ -599,5 +620,126 @@ describe("listen request pins", () => {
     await sub.closed;
     expect(mcp.pinnedListenCount()).toBe(0);
     await mcp.close();
+  });
+});
+
+describe("/mcp with Auth0 tokens", () => {
+  const orgA = { userId: "user-a", orgId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" };
+  const orgB = { userId: "user-b", orgId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" };
+
+  async function startOAuth() {
+    const issuer = await createTestIssuer();
+    const gate = createOAuthGate({
+      config: testOAuthConfig,
+      verifier: createJwtVerifier(testOAuthConfig, issuer.keys),
+      identity: fakeIdentity({ "auth0|a": orgA, "auth0|b": orgB }),
+      logAuthFailure: () => undefined,
+    });
+    const running = await start({
+      gate,
+      oauthMetadata: {
+        url: metadataUrl(testOAuthConfig),
+        document: protectedResourceMetadata(testOAuthConfig),
+      },
+    });
+    return { ...running, issuer };
+  }
+
+  /** The SDK client with a bearer token on every request. */
+  function withToken(token: string): typeof fetch {
+    return (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("authorization", `Bearer ${token}`);
+      return fetch(input, { ...init, headers });
+    };
+  }
+
+  it("a client finds the auth server from a 401 alone", async () => {
+    const { port } = await startOAuth();
+    const res = await raw(port, {
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    expect(res.status).toBe(401);
+    // raw() does not expose headers, so read the challenge with fetch, which follows the same path.
+    const challenge = await fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: "POST",
+      headers: {
+        host: `localhost:${port}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    const header = challenge.headers.get("www-authenticate") ?? "";
+    const found = /resource_metadata="([^"]+)"/.exec(header)?.[1];
+    expect(found).toBe("http://localhost:4000/.well-known/oauth-protected-resource/mcp");
+    const path = new URL(found ?? "http://x/").pathname;
+    for (const at of [path, "/.well-known/oauth-protected-resource"]) {
+      const doc = await fetch(`http://127.0.0.1:${port}${at}`);
+      expect(doc.status).toBe(200);
+      expect(await doc.json()).toEqual({
+        resource: "http://localhost:4000/mcp",
+        authorization_servers: ["https://tenant.us.auth0.com/"],
+        scopes_supported: ["hub:read"],
+        bearer_methods_supported: ["header"],
+      });
+    }
+  });
+
+  it("each token sees only its own org", async () => {
+    const { url, issuer } = await startOAuth();
+    for (const [sub, expected] of [
+      ["auth0|a", orgA],
+      ["auth0|b", orgB],
+    ] as const) {
+      const c = await client(url, withToken(await issuer.sign({ sub })));
+      const result = await c.callTool({ name: "hub_whoami", arguments: {} });
+      expect(result.structuredContent).toMatchObject(expected);
+      await c.close();
+    }
+  });
+
+  it("a listen stream ends when its token expires", async () => {
+    const { url, issuer } = await startOAuth();
+    const token = await issuer.sign({ sub: "auth0|a", exp: Math.floor(Date.now() / 1000) + 2 });
+    const c = await client(url, withToken(token));
+    const sub = await c.listen({ toolsListChanged: true });
+    const started = Date.now();
+    await sub.closed;
+    expect(Date.now() - started).toBeLessThan(4_000);
+    await c.close();
+  }, 10_000);
+
+  it("a listen stream stays open for a token that lives longer than Node's timer limit", async () => {
+    const { url, issuer } = await startOAuth();
+    // 30 days: Auth0's longest token lifetime. Unclamped, the expiry timer would fire after 1 ms.
+    const token = await issuer.sign({
+      sub: "auth0|a",
+      exp: Math.floor(Date.now() / 1000) + 2_592_000,
+    });
+    const c = await client(url, withToken(token));
+    const sub = await c.listen({ toolsListChanged: true });
+    const outcome = await Promise.race([
+      sub.closed.then(() => "closed"),
+      new Promise((resolve) => setTimeout(() => resolve("open"), 500)),
+    ]);
+    expect(outcome).toBe("open");
+    await c.close();
+  }, 10_000);
+
+  it("the token never appears in logs", async () => {
+    const { url, port, issuer, logs } = await startOAuth();
+    const bad = await issuer.sign({ sub: "auth0|a", iss: "https://evil.example/" });
+    await raw(port, {
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      headers: { authorization: `Bearer ${bad}` },
+    });
+    const good = await issuer.sign({ sub: "auth0|a" });
+    const c = await client(url, withToken(good));
+    await c.callTool({ name: "hub_whoami", arguments: {} });
+    await c.close();
+    const text = JSON.stringify(logs());
+    expect(text).not.toContain(bad);
+    expect(text).not.toContain(good);
   });
 });
