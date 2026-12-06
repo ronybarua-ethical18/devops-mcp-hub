@@ -3,7 +3,7 @@
 
 # ADR 0007: Hosted authorization server (Auth0)
 
-- **Status:** Proposed (accepted when Phase 4 merges)
+- **Status:** Accepted
 - **Date:** 2026-12-03
 - **Issue:** #4 (Phase 4: MCP authorization), sub-issue #37
 
