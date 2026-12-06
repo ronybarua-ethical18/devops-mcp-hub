@@ -274,3 +274,29 @@ INSERT INTO memberships (id, org_id, user_id)
 - [ ] PR description follows `.github/pull_request_template.md`, says why it is over ~400 lines, lists the new Auth0 config and that `/github/*` stays dev-only.
 - [ ] `review-pr` review, then a second pass on review-guide pass 1 only (tenant isolation, auth, secrets).
 - [ ] The Gate B run in Task 6 is done on the final commit.
+
+## Results (2026-12-06)
+
+Run against the hub at commit `ffa79b8` (commits 1 and 2 plus the review fixes; commit 3 adds only docs), on a local server with `.env.local`, Auth0 development tenant, Claude Code v2.1.337.
+
+**Gate B**
+
+| Check                                                 | Result                                                                                                                                                                                       |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A client finds the auth server from a `401` alone     | Pass. Claude Code followed `resource_metadata` in `WWW-Authenticate` to the metadata document and opened Auth0's authorize page.                                                             |
+| Sign-in                                               | Pass, after one Auth0 fix (below). Login, consent for `hub:read`, callback on Claude Code's random loopback port.                                                                            |
+| `hub_whoami` returns the org                          | Pass. The org is `DEV_AUTH_ORG_ID`, found from the token's `sub` alone.                                                                                                                      |
+| Claude connects through OAuth and lists pull requests | Pass. `github_list_pull_requests` on `ronybarua-ethical18/ai-knowledge-hub` returned its 8 pull requests. On `ronybarua-ethical18/devops-mcp-hub` (not connected) it got `repo_not_allowed`. |
+| Leak check of the server log                          | Pass. No JWT-shaped string, no `Bearer` value, no auth refusal.                                                                                                                              |
+
+**Curl walk (Task 6 step 1):** all six steps passed: `401` with `resource_metadata` → protected resource metadata → Auth0 metadata → authorize with PKCE `S256`, `resource` and Claude Code's CIMD `client_id` → token (RS256, `aud` = `http://localhost:4000/mcp`, `hub:read`, 24 h, no client secret) → `hub_whoami` `200` with the dev org. The `resource` parameter alone, with no `audience`, gave the right audience. Recorded in `docs/writeups/02-walking-the-mcp-oauth-flow.md`.
+
+**The Auth0 authorize error (Task 5 step 9 was blocked on it):** `invalid_request : Unknown client: https://claude.ai/oauth/claude-code-client-metadata`. The tenant advertised CIMD ("Client ID Metadata Document Registration" on) but had "CIMD with Dynamic Registration" off, so Auth0 refused every CIMD client it had not seen. Fixed in the tenant, not in code: Claude Code imported from its CIMD URL, granted `hub:read` for user-delegated access only, login connection promoted to domain level. Recorded in ADR 0007 and the README.
+
+**Seen, not fixed here (follow-ups):**
+
+- Every `/mcp` request reads the database (`findCaller`, providers), about 250 ms per query from the development machine, and a new connection costs about 3 s. When Claude Code reconnects with several requests at once, its 5-second "version negotiation probe" can time out, though later calls work. Raising the pool's idle timeout and making `findCaller` one query would help.
+- In a second Claude Code session the probe timed out after one `400` answer to its 2025-era request, with no further request reaching the hub. Not understood yet.
+- The user named by `DEV_AUTH_USER_ID` doesn't exist in the development database. It doesn't matter for `/mcp` with Auth0 set, but does for `--stdio` and `/github/install`.
+- The consent screen reads "Read: hub your read": the `hub:read` permission's description in Auth0 needs better text.
+- The tenant is on a trial that ends about 2026-12-25. Check that CIMD works on the Free plan before then (ADR 0007).
