@@ -22,6 +22,7 @@ import {
   toResourceError,
   type LogError,
 } from "./errors.js";
+import { withPortableJsonSchema } from "./portable-schema.js";
 import type { HubResourceTemplate } from "./resource.js";
 import { toToolResult, UNTRUSTED_NOTICE, withoutUntrusted } from "./result.js";
 import type { AnyObjectSchema, HubTool } from "./tool.js";
@@ -113,8 +114,9 @@ export function createHubServer<Ctx>(options: HubServerOptions<Ctx>): McpServer 
       {
         title: tool.title,
         description: tool.description,
-        inputSchema: tool.inputSchema,
-        outputSchema: tool.outputSchema,
+        // Same zod validation; the listed JSON Schema has anyOf instead of type arrays, for single-type clients (#36).
+        inputSchema: withPortableJsonSchema(tool.inputSchema),
+        outputSchema: withPortableJsonSchema(tool.outputSchema),
         annotations: tool.annotations,
       },
       // The SDK has already validated input against inputSchema; a bad input never gets here.
