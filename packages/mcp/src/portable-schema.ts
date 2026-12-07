@@ -5,6 +5,14 @@ import type { StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 
 /** Keywords whose values are data, not schemas: a `type` array inside them must stay as written. */
 const DATA_KEYWORDS = new Set(["enum", "const", "default", "examples"]);
+/** Keywords that map names to schemas: every entry is a schema, even one named `default` or `enum`. */
+const SCHEMA_MAPS = new Set([
+  "properties",
+  "$defs",
+  "definitions",
+  "patternProperties",
+  "dependentSchemas",
+]);
 
 /**
  * A copy of a JSON Schema with every `type` array spelled as `anyOf: [{ type }, ...]`; a one-member array becomes a plain type.
@@ -15,7 +23,9 @@ export function portableJsonSchema(node: unknown): unknown {
   if (typeof node !== "object" || node === null) return node;
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(node)) {
-    out[key] = DATA_KEYWORDS.has(key) ? value : portableJsonSchema(value);
+    if (DATA_KEYWORDS.has(key)) out[key] = value;
+    else if (SCHEMA_MAPS.has(key) && isPlainObject(value)) out[key] = mapValues(value);
+    else out[key] = portableJsonSchema(value);
   }
   const type = out.type;
   if (!Array.isArray(type)) return out;
@@ -25,6 +35,17 @@ export function portableJsonSchema(node: unknown): unknown {
   if (out.anyOf === undefined) return { ...out, anyOf };
   const allOf = Array.isArray(out.allOf) ? out.allOf : [];
   return { ...out, allOf: [...allOf, { anyOf }] };
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Each entry of a name-to-schema map, rewritten as a schema. */
+function mapValues(map: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(map).map(([name, schema]) => [name, portableJsonSchema(schema)]),
+  );
 }
 
 /** The same schema for validation, with portable JSON Schema for tools/list. The zod schema itself is unchanged. */

@@ -8,12 +8,20 @@ import { hubResources } from "../src/resources/commit.js";
 import { hubTools } from "../src/tools/index.js";
 import { fakeGithub, serveTools } from "./helpers/fake-github.js";
 
-/** Paths of every `type` keyword that is an array, outside enum, const, default and examples values. */
+const DATA = ["enum", "const", "default", "examples"];
+const MAPS = ["properties", "$defs", "definitions", "patternProperties", "dependentSchemas"];
+
+/** Paths of every `type` keyword that is an array. Skips data values; walks every entry of a name-to-schema map, whatever its name. */
 function typeArrays(node: unknown, path = "$"): string[] {
   if (Array.isArray(node)) return node.flatMap((item, i) => typeArrays(item, `${path}[${i}]`));
   if (typeof node !== "object" || node === null) return [];
   return Object.entries(node).flatMap(([key, value]) => {
-    if (["enum", "const", "default", "examples"].includes(key)) return [];
+    if (DATA.includes(key)) return [];
+    if (MAPS.includes(key) && typeof value === "object" && value !== null) {
+      return Object.entries(value).flatMap(([name, schema]) =>
+        typeArrays(schema, `${path}.${key}.${name}`),
+      );
+    }
     const here = key === "type" && Array.isArray(value) ? [`${path}.type`] : [];
     return [...here, ...typeArrays(value, `${path}.${key}`)];
   });
@@ -67,6 +75,20 @@ describe("portableJsonSchema", () => {
     const data = { type: ["a", "b"] };
     const schema = { enum: [data], const: data, default: data, examples: [data] };
     expect(portableJsonSchema(schema)).toEqual(schema);
+  });
+
+  it("rewrites fields named like a keyword: default, enum, const, examples", () => {
+    const nullable = { type: ["string", "null"] };
+    const out = portableJsonSchema({
+      type: "object",
+      properties: { default: nullable, enum: nullable, const: nullable, examples: nullable },
+      $defs: { default: nullable },
+      patternProperties: { "^x": nullable },
+    });
+    expect(typeArrays(out)).toEqual([]);
+    expect(out).toMatchObject({
+      properties: { default: { anyOf: [{ type: "string" }, { type: "null" }] } },
+    });
   });
 
   it("does not change its argument", () => {
