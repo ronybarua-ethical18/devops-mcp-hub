@@ -6,6 +6,7 @@ export { forOrg, type OrgRepositories, type RepoDeps } from "./repositories/inde
 export type { AuditEventInput, AuditRepo } from "./repositories/audit.js";
 export type { ConnectionsRepo, RepoConnection } from "./repositories/connections.js";
 export type { GithubInstallsRepo } from "./repositories/github-installs.js";
+export type { VercelConnectsRepo, VercelProject } from "./repositories/vercel-connects.js";
 export {
   createIdentityRepo,
   type CallerIdentity,

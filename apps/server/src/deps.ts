@@ -1,12 +1,18 @@
 // Builds what both ways of serving the hub share (/mcp over HTTP and --stdio): checked tool definitions, the per-org
-// tool context, the visible-provider lookup and the rate limiter; plus /mcp's auth gate and the dev-only GitHub install pieces.
+// tool context, the visible-provider lookup and the rate limiter; plus /mcp's auth gate and the dev-only GitHub and Vercel connect pieces.
 
-import { createRateLimiter, linkGithubInstallation, type RateLimiter } from "@hub/core";
+import {
+  connectVercel,
+  createRateLimiter,
+  linkGithubInstallation,
+  type RateLimiter,
+} from "@hub/core";
 import { createIdentityRepo, forOrg, type PrismaClient, type ProviderName } from "@hub/db";
 import {
   createGithubApp,
   createGithubClient,
   createInstallationTokenProvider,
+  createVercelClient,
 } from "@hub/integrations";
 import {
   checkDefinitions,
@@ -29,6 +35,7 @@ import {
 } from "./mcp/auth.js";
 import { createJwtVerifier } from "./mcp/oauth.js";
 import { createContextFactory, createProvidersLookup } from "./mcp/context.js";
+import type { VercelConnectDeps } from "./vercel/routes.js";
 
 /** How long one fetch of Auth0's signing keys may take before /mcp answers 500 (not 401). */
 const JWKS_TIMEOUT_MS = 5_000;
@@ -57,8 +64,13 @@ export function mcpGateFor(
   return env.DEV_AUTH === undefined ? undefined : gateFrom(createDevAuthenticator(env.DEV_AUTH));
 }
 
-/** Per tool, per org, per process. A client in a loop cannot use up the org's shared GitHub quota. */
+/** Per tool, per org, per process. A client in a loop cannot use up the org's shared GitHub or Vercel quota. */
 const RATE_LIMIT = { limit: 60, windowMs: 60_000 };
+
+/** Vercel needs no server config, so it is always reachable; GitHub only with a GitHub App. */
+export function reachableProviders(githubConfigured: boolean): ReadonlySet<ProviderName> {
+  return new Set<ProviderName>(githubConfigured ? ["github", "vercel"] : ["vercel"]);
+}
 
 export interface HubDeps {
   definitions: HubDefinitions<ToolContext>;
@@ -69,12 +81,18 @@ export interface HubDeps {
 
 /**
  * Tool definitions are checked here, once at startup. `githubInstall` is unset unless both a GitHub App and dev auth
- * are configured: the install routes are dev-only and fail closed (threat-model rows 5 and 12, revisited by #7).
+ * are configured, `vercelConnect` unless dev auth is: those routes are dev-only and fail closed (threat-model rows 5
+ * and 12, revisited by #7).
  */
 export function buildHubDeps(
   env: Env,
   prisma: PrismaClient,
-): HubDeps & { githubInstall: GithubInstallDeps | undefined } {
+): HubDeps & {
+  githubInstall: GithubInstallDeps | undefined;
+  vercelConnect: VercelConnectDeps | undefined;
+} {
+  const master = env.HUB_MASTER_KEY;
+  const vercel = createVercelClient();
   const config = env.GITHUB_APP;
   const github =
     config === undefined
@@ -99,19 +117,35 @@ export function buildHubDeps(
             );
           },
         };
+  // POST /vercel/connect saves through the caller's own org repositories; without dev auth the route doesn't exist.
+  const vercelConnect: VercelConnectDeps | undefined =
+    devAuth === undefined
+      ? undefined
+      : {
+          authenticator: createDevAuthenticator(devAuth),
+          connectFor: (orgId) => (input) =>
+            connectVercel(
+              { vercel, connects: forOrg(prisma, orgId, { master }).vercelConnects },
+              input,
+            ),
+        };
   // Each caller sees hub_* plus the providers its org has connected and this server can reach.
   // Without a GitHub App, GitHub is unreachable, so its tools and the commit resource are never shown.
-  const reachable: ReadonlySet<ProviderName> = new Set(github === undefined ? [] : ["github"]);
+  const reachable = reachableProviders(github !== undefined);
 
   return {
     definitions: checkDefinitions({ tools: hubTools, resources: hubResources }),
-    contextFor: createContextFactory({ prisma, master: env.HUB_MASTER_KEY, github }),
+    contextFor: createContextFactory({
+      reposFor: (orgId) => forOrg(prisma, orgId, { master }),
+      github,
+      vercel,
+    }),
     providersFor: createProvidersLookup({
-      integrationsFor: (orgId) =>
-        forOrg(prisma, orgId, { master: env.HUB_MASTER_KEY }).integrations,
+      integrationsFor: (orgId) => forOrg(prisma, orgId, { master }).integrations,
       reachable,
     }),
     limiter: createRateLimiter(RATE_LIMIT),
     githubInstall,
+    vercelConnect,
   };
 }

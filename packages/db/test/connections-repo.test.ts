@@ -1,5 +1,5 @@
 // Tests for the connections repository: "is this repo connected for this org, and through what?"
-// Uses a fake tenant client; proves case-insensitive matching, revoked integrations ignored, stable picks.
+// Uses a fake tenant client; proves case-insensitive matching, revoked integrations ignored, stable picks, project names.
 
 import { describe, expect, it, vi } from "vitest";
 import { createConnectionsRepo } from "../src/repositories/connections.js";
@@ -14,7 +14,15 @@ function setup(active: ActiveIntegration[], rows: Array<Record<string, unknown>>
   const listActive = vi.fn(async (_provider?: string) => active);
   const integrations = { listActive } as unknown as IntegrationsRepo;
   const findMany = vi.fn(async (_args: unknown) => rows);
-  const db = { projectConnection: { findMany } } as unknown as TenantClient;
+  // Project names: p1 is "acme/api", p2 "acme/web"; any other project id has no row.
+  const projectFindMany = vi.fn(async (_args: unknown) => [
+    { id: "p1", name: "acme/api" },
+    { id: "p2", name: "acme/web" },
+  ]);
+  const db = {
+    projectConnection: { findMany },
+    project: { findMany: projectFindMany },
+  } as unknown as TenantClient;
   return { repo: createConnectionsRepo(db, integrations), listActive, findMany };
 }
 
@@ -38,6 +46,7 @@ describe("connections repository", () => {
       connectionId: "c1",
       projectId: "p1",
       externalRef: "acme/api",
+      projectName: "acme/api",
       integration: github,
     });
   });
@@ -111,6 +120,7 @@ describe("connections.list (paged allowlist)", () => {
       connectionId: "c1",
       projectId: "p1",
       externalRef: "acme/r0",
+      projectName: "acme/api",
       integration: github,
     });
     expect(page.nextAfter).toBe("c2");

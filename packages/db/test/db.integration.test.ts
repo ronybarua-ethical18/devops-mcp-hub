@@ -1,5 +1,5 @@
 // Real-Postgres (Neon) tests: org isolation, encrypted tokens, the locked audit table, two-org GitHub install re-sync,
-// and the Auth0-subject identity lookup.
+// the Vercel connection save, and the Auth0-subject identity lookup.
 // They only run when TEST_DATABASE_URL is set; otherwise they are skipped.
 
 import { randomBytes, randomUUID } from "node:crypto";
@@ -466,6 +466,161 @@ describe.skipIf(!url)("github install re-sync against Postgres", () => {
           { repos: 1, setupAction: "install", added: 1, removed: 1 },
         ],
       ]);
+    },
+    SLOW_TEST_MS,
+  );
+});
+
+describe.skipIf(!url)("vercel connection save against Postgres", () => {
+  const prisma = createPrisma(url ?? "");
+  const run = randomUUID().slice(0, 8);
+  const ids = { orgA: "", orgB: "" };
+  const deps = { master };
+  const token1 = `vtok-first-${run}`;
+  const token2 = `vtok-second-${run}`;
+  const audit = { actorId: "user-1", traceId: `vtrace-${run}` };
+  let integrationId = "";
+
+  beforeAll(async () => {
+    const orgA = await prisma.organization.create({ data: { name: "A", slug: `va-${run}` } });
+    const orgB = await prisma.organization.create({ data: { name: "B", slug: `vb-${run}` } });
+    Object.assign(ids, { orgA: orgA.id, orgB: orgB.id });
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+  });
+
+  it(
+    "save creates integration, sealed credential, projects and connections",
+    async () => {
+      const result = await forOrg(prisma, ids.orgA, deps).vercelConnects.save({
+        teamId: "team_1",
+        token: token1,
+        projects: [
+          { id: "prj_1", name: "web" },
+          { id: "prj_2", name: "api" },
+        ],
+        audit,
+      });
+      integrationId = result.integrationId;
+      expect([result.added, result.removed]).toEqual([2, 0]);
+      const integration = await prisma.integration.findUniqueOrThrow({
+        where: { id: integrationId },
+      });
+      expect([integration.orgId, integration.provider, integration.status]).toEqual([
+        ids.orgA,
+        "vercel",
+        "active",
+      ]);
+      expect(integration.externalAccountId).toBe("team_1");
+      const credentials = await prisma.credential.findMany({ where: { integrationId } });
+      expect(credentials).toHaveLength(1);
+      // Sealed: the stored bytes do not contain the token, and it decrypts through the repo.
+      expect(Buffer.from(credentials[0]?.ciphertext ?? []).toString("utf8")).not.toContain(token1);
+      const repos = forOrg(prisma, ids.orgA, deps);
+      const credentialId = await repos.credentials.latestFor(integrationId);
+      expect(credentialId).toBe(credentials[0]?.id);
+      expect(await repos.credentials.reveal(credentialId ?? "", audit)).toBe(token1);
+      const connections = await prisma.projectConnection.findMany({
+        where: { integrationId },
+        orderBy: { externalRef: "asc" },
+      });
+      expect(connections.map((c) => c.externalRef)).toEqual(["prj_1", "prj_2"]);
+      const page = await repos.connections.list("vercel", { limit: 10 });
+      expect(page.items.map((c) => [c.externalRef, c.projectName])).toEqual([
+        ["prj_1", "web"],
+        ["prj_2", "api"],
+      ]);
+    },
+    SLOW_TEST_MS,
+  );
+
+  it(
+    "reconnect replaces the credential and drops removed projects",
+    async () => {
+      const result = await forOrg(prisma, ids.orgA, deps).vercelConnects.save({
+        teamId: "team_1",
+        token: token2,
+        projects: [
+          { id: "prj_2", name: "api" },
+          { id: "prj_3", name: "docs" },
+        ],
+        audit,
+      });
+      expect(result.integrationId).toBe(integrationId);
+      expect([result.added, result.removed]).toEqual([1, 1]);
+      expect(await prisma.credential.count({ where: { integrationId } })).toBe(1);
+      const repos = forOrg(prisma, ids.orgA, deps);
+      const credentialId = await repos.credentials.latestFor(integrationId);
+      expect(await repos.credentials.reveal(credentialId ?? "", audit)).toBe(token2);
+      const connections = await prisma.projectConnection.findMany({
+        where: { integrationId },
+        orderBy: { externalRef: "asc" },
+      });
+      expect(connections.map((c) => c.externalRef)).toEqual(["prj_2", "prj_3"]);
+    },
+    SLOW_TEST_MS,
+  );
+
+  it(
+    "the audit metadata has counts and project ids, never the token",
+    async () => {
+      const entries = await prisma.auditEvent.findMany({
+        where: { orgId: ids.orgA, action: "integration.connect" },
+        orderBy: { createdAt: "asc" },
+      });
+      expect(entries).toHaveLength(2);
+      expect(entries[0]?.metadata).toEqual({
+        added: 2,
+        removed: 0,
+        projectIds: ["prj_1", "prj_2"],
+      });
+      const text = JSON.stringify(entries);
+      expect(entries[1]?.metadata).toEqual({
+        added: 1,
+        removed: 1,
+        projectIds: ["prj_2", "prj_3"],
+      });
+      expect(entries.map((e) => e.traceId)).toEqual([audit.traceId, audit.traceId]);
+      expect(text).not.toContain(token1);
+      expect(text).not.toContain(token2);
+    },
+    SLOW_TEST_MS,
+  );
+
+  it(
+    "another org cannot see the connection",
+    async () => {
+      const repos = forOrg(prisma, ids.orgB, deps);
+      expect(await repos.integrations.listActive("vercel")).toEqual([]);
+      expect(await repos.connections.list("vercel", { limit: 10 })).toEqual({
+        items: [],
+        nextAfter: null,
+      });
+      expect(await repos.credentials.latestFor(integrationId)).toBeNull();
+    },
+    SLOW_TEST_MS,
+  );
+
+  it(
+    "org B saving the same teamId gets its own integration and leaves org A untouched",
+    async () => {
+      const result = await forOrg(prisma, ids.orgB, deps).vercelConnects.save({
+        teamId: "team_1",
+        token: `vtok-b-${run}`,
+        projects: [{ id: "prj_2", name: "api" }],
+        audit: { actorId: "user-b", traceId: `vtrace-b-${run}` },
+      });
+      expect(result.integrationId).not.toBe(integrationId);
+      const reposA = forOrg(prisma, ids.orgA, deps);
+      const credentialId = await reposA.credentials.latestFor(integrationId);
+      expect(await reposA.credentials.reveal(credentialId ?? "", audit)).toBe(token2);
+      const connections = await prisma.projectConnection.findMany({
+        where: { integrationId },
+        orderBy: { externalRef: "asc" },
+      });
+      expect(connections.map((c) => c.externalRef)).toEqual(["prj_2", "prj_3"]);
     },
     SLOW_TEST_MS,
   );

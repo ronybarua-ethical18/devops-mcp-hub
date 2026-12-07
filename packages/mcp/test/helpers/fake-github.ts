@@ -9,6 +9,7 @@ import { checkDefinitions, createHubServer } from "../../src/registry.js";
 import type { HubResourceTemplate } from "../../src/resource.js";
 import type { HubTool } from "../../src/tool.js";
 import { connect, type Connected } from "./connect.js";
+import { fakeVercel } from "./fake-vercel.js";
 
 const notStubbed = () => vi.fn(async () => Promise.reject(new Error("not stubbed")));
 
@@ -40,7 +41,11 @@ export async function serveTools(
   resources: HubResourceTemplate<ToolContext>[] = [],
   limiter: RateLimiter = noLimit,
 ): Promise<Connected> {
-  const context: ToolContext = { auth: { orgId: "org_1", userId: "user_1" }, github };
+  const context: ToolContext = {
+    auth: { orgId: "org_1", userId: "user_1" },
+    github,
+    vercel: fakeVercel(),
+  };
   const definitions = checkDefinitions({ tools, resources });
   const rateLimit = { limiter, scope: context.auth.orgId };
   const connected = await connect(() =>

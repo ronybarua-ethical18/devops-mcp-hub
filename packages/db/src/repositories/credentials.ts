@@ -19,6 +19,8 @@ export interface CredentialsRepo {
     plaintext: string;
     expiresAt?: Date;
   }): Promise<{ id: string }>;
+  /** Id of the newest credential of this org's integration, or null (also for a foreign integration id). */
+  latestFor(integrationId: string): Promise<string | null>;
   /**
    * Decrypt a credential. Null when the id is unknown or belongs to another org.
    * Always appends a `credential.reveal` audit event first; no event, no token.
@@ -59,6 +61,21 @@ export function createCredentialsRepo(
         },
       });
       return { id };
+    },
+
+    async latestFor(integrationId) {
+      // Checked through the tenant client first, so another org's integration id is "not found" here.
+      const integration = await db.integration.findFirst({
+        where: { id: integrationId },
+        select: { id: true },
+      });
+      if (!integration) return null;
+      const row = await db.credential.findFirst({
+        where: { integrationId },
+        orderBy: { createdAt: "desc" },
+        select: { id: true },
+      });
+      return row?.id ?? null;
     },
 
     async reveal(id, { actorId, traceId }) {

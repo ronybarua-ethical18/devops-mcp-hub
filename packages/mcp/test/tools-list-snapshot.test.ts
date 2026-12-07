@@ -2,7 +2,7 @@
 // If this fails, a change reached connected clients: say what changed and why in the PR, then update with `pnpm --filter @hub/mcp exec vitest run -u`.
 
 import { describe, expect, it } from "vitest";
-import { hubResources } from "../src/resources/commit.js";
+import { hubResources } from "../src/resources/index.js";
 import { hubTools } from "../src/tools/index.js";
 import { fakeGithub, serveTools } from "./helpers/fake-github.js";
 

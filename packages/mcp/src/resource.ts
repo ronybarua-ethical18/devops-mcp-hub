@@ -1,6 +1,7 @@
-// The shape of a hub resource template: a URI template, a declared output and a read function.
+// The shape of a hub resource template: a URI template, a declared output and a read function that gets the call context.
 // Like tools, resources are plain data here; the registry (registry.ts) checks them and wraps every read.
 
+import type { CallContext } from "@hub/core";
 import type { AnyObjectSchema } from "./tool.js";
 
 export interface HubResourceTemplate<Ctx> {
@@ -12,5 +13,6 @@ export interface HubResourceTemplate<Ctx> {
   uriTemplate: string;
   /** The read result is re-parsed with this, so undeclared fields are dropped. */
   outputSchema: AnyObjectSchema;
-  read(variables: Record<string, string>, ctx: Ctx): Promise<unknown>;
+  /** call: the read's abort signal and progress reporting, as for tools. */
+  read(variables: Record<string, string>, ctx: Ctx, call: CallContext): Promise<unknown>;
 }

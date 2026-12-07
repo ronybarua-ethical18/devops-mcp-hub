@@ -1,5 +1,5 @@
 // Builds the Fastify app: the trace-id hook, /health, the OAuth protected resource metadata, /mcp forwarded to the MCP Hono
-// app, the dev-only GitHub install routes when their deps are given, and app.mcpProvidersChanged(orgId).
+// app, the dev-only GitHub install and Vercel connect routes when their deps are given, and app.mcpProvidersChanged(orgId).
 
 import { randomUUID } from "node:crypto";
 import { getRequestListener } from "@hono/node-server";
@@ -10,6 +10,7 @@ import type { Logger } from "pino";
 import { githubInstallRoutes, type GithubInstallDeps } from "./github/routes.js";
 import { runWithTrace } from "./logger.js";
 import { createMcpApp, type McpAppDeps } from "./mcp/http.js";
+import { vercelConnectRoutes, type VercelConnectDeps } from "./vercel/routes.js";
 
 export interface AppDeps {
   logger: Logger;
@@ -20,6 +21,8 @@ export interface AppDeps {
    * then neither /github/install nor /github/setup exists. Never falls back to `mcp.gate` (fail closed).
    */
   githubInstall?: GithubInstallDeps;
+  /** POST /vercel/connect, with its own (dev) authenticator. Unset unless dev auth is configured; then it doesn't exist. */
+  vercelConnect?: VercelConnectDeps;
   /**
    * The RFC 9728 document, served (public, GET) at `url`'s path and at the root well-known path, so a client finds the
    * authorization server from a 401 alone. Set only when Auth0 is configured; built from config, never the request.
@@ -101,6 +104,14 @@ export function buildApp(deps: AppDeps) {
         // Carries its own authenticator: /mcp's OAuth gate must not open these routes by accident (#7 decides them).
         ...deps.githubInstall,
         // Through the decorator, so the install flow and other callers share one notice path.
+        providersChanged: (orgId) => app.mcpProvidersChanged(orgId),
+      }),
+    );
+  }
+  if (deps.vercelConnect !== undefined) {
+    app.register(
+      vercelConnectRoutes({
+        ...deps.vercelConnect,
         providersChanged: (orgId) => app.mcpProvidersChanged(orgId),
       }),
     );

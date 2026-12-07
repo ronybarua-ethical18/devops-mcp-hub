@@ -2,6 +2,7 @@
 // All text is written here; no token, GitHub reply or caller input is ever copied into an error.
 
 import { GithubError } from "@hub/integrations";
+import { HubReadError } from "../read-error.js";
 
 export type GithubReadErrorKind =
   | "invalid_input"
@@ -49,18 +50,13 @@ export const HINTS = {
   flaky: "GitHub did not answer properly. Try again in a minute.",
 } as const;
 
-export class GithubReadError extends Error {
-  readonly kind: GithubReadErrorKind;
-  /** Fix-it text for the model: what to do next. */
-  readonly hint: string;
-  readonly retryAfterSeconds: number | undefined;
+export class GithubReadError extends HubReadError {
+  // `declare` narrows the type only: no field is redefined, so the base constructor's value stays.
+  declare readonly kind: GithubReadErrorKind;
 
   constructor(kind: GithubReadErrorKind, hint: string, retryAfterSeconds?: number) {
-    super(MESSAGES[kind]);
+    super(kind, MESSAGES[kind], hint, retryAfterSeconds);
     this.name = "GithubReadError";
-    this.kind = kind;
-    this.hint = hint;
-    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 

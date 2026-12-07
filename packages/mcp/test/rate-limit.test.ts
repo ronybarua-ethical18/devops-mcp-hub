@@ -11,6 +11,7 @@ import { getCommitTool } from "../src/tools/get-commit.js";
 import { whoamiTool } from "../src/tools/whoami.js";
 import { connect } from "./helpers/connect.js";
 import { fakeGithub, GITHUB, serveTools, textOf } from "./helpers/fake-github.js";
+import { fakeVercel } from "./helpers/fake-vercel.js";
 
 const detail: CommitDetail = {
   repo: "acme/api",
@@ -65,7 +66,11 @@ describe("per-tool rate limit", () => {
   it("one org reaching its limit does not limit another org", async () => {
     const limiter = oneCall();
     const serveOrg = async (orgId: string) => {
-      const context: ToolContext = { auth: { orgId, userId: "u" }, github: fakeGithub() };
+      const context: ToolContext = {
+        auth: { orgId, userId: "u" },
+        github: fakeGithub(),
+        vercel: fakeVercel(),
+      };
       const definitions = checkDefinitions({ tools: [whoamiTool] });
       const rateLimit = { limiter, scope: orgId };
       return connect(() =>

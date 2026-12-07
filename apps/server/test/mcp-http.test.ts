@@ -35,6 +35,7 @@ import {
 import { createMcpApp, isClientRejection } from "../src/mcp/http.js";
 import { createJwtVerifier, metadataUrl, protectedResourceMetadata } from "../src/mcp/oauth.js";
 import { createTestIssuer, fakeIdentity, testOAuthConfig } from "./support/tokens.js";
+import { unusedVercel } from "./support/vercel.js";
 
 const caller = { orgId: "11111111-1111-4111-8111-111111111111", userId: "user_1" };
 
@@ -109,6 +110,7 @@ async function start(setup: Setup = {}): Promise<Running> {
   const contextFor = vi.fn((c: { orgId: string; userId: string }): ToolContext => ({
     auth: c,
     github,
+    vercel: unusedVercel,
   }));
   const providersFor = vi.fn(setup.providersFor ?? (async () => new Set(["github"])));
   const app = buildApp({
@@ -585,7 +587,7 @@ describe("listen request pins", () => {
     const mcp = createMcpApp({
       definitions: checkDefinitions({ tools: hubTools, resources: hubResources }),
       gate: gateFrom(createDevAuthenticator(caller)),
-      contextFor: (c): ToolContext => ({ auth: c, github: fakeGithub() }),
+      contextFor: (c): ToolContext => ({ auth: c, github: fakeGithub(), vercel: unusedVercel }),
       providersFor: async () => new Set(["github"]),
       limiter: createRateLimiter({ limit: 1000, windowMs: 60_000 }),
       allowedHosts: ["localhost"],

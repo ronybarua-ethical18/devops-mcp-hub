@@ -1,0 +1,416 @@
+{
+  "tools": [
+    {
+      "name": "vercel_get_build_log",
+      "title": "Get a Vercel build log",
+      "description": "Returns the end of one deployment's build log (the last 200 lines) and the lines around the first error, with secrets redacted. Log lines are under untrusted_content. Get the deployment id from vercel_list_deployments. The full redacted log is the resource at fullLogUri.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "deploymentId": {
+            "type": "string"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "BUILDING",
+                  "ERROR",
+                  "INITIALIZING",
+                  "QUEUED",
+                  "READY",
+                  "CANCELED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "totalLines": {
+            "type": "number"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "errorWindowStart": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "redactions": {
+            "type": "number"
+          },
+          "fullLogUri": {
+            "type": "string"
+          },
+          "untrusted_content": {
+            "type": "object",
+            "properties": {
+              "errorWindow": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tail": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "errorWindow",
+              "tail"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "deploymentId",
+          "state",
+          "totalLines",
+          "truncated",
+          "errorWindowStart",
+          "redactions",
+          "fullLogUri",
+          "untrusted_content"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "vercel_list_deployments",
+      "title": "List Vercel deployments",
+      "description": "Lists deployments of one connected Vercel project, newest first: id, state, environment, dates and commit SHA. URLs, commit messages, branches and creators are under untrusted_content. Get the project id from vercel_list_projects. To see why a build failed, pass a deployment id to vercel_get_build_log. Filter by environment or state; up to 50 per page; pass nextCursor back as cursor for the next page.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "production",
+              "preview"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "BUILDING",
+              "ERROR",
+              "INITIALIZING",
+              "QUEUED",
+              "READY",
+              "CANCELED"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "state": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "BUILDING",
+                        "ERROR",
+                        "INITIALIZING",
+                        "QUEUED",
+                        "READY",
+                        "CANCELED"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "environment": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "production",
+                        "preview"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "createdAt": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "readyAt": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "commitSha": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "state",
+                "environment",
+                "createdAt",
+                "readyAt",
+                "commitSha"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "untrusted_content": {
+            "type": "object",
+            "properties": {
+              "deployments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "commitMessage": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "commitRef": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "creator": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "url",
+                    "commitMessage",
+                    "commitRef",
+                    "creator"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "deployments"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "project",
+          "items",
+          "nextCursor",
+          "untrusted_content"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "vercel_list_projects",
+      "title": "List connected Vercel projects",
+      "description": "Lists the Vercel projects connected to the hub for this org: project id (prj_...) and name. Call it first to find the project id to pass to vercel_list_deployments. It shows only connected projects, not every project on Vercel. Up to 50 per page; pass nextCursor back as cursor for the next page.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "projectId": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "projectId",
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    }
+  ],
+  "resourceTemplates": [
+    {
+      "name": "vercel_build_log",
+      "title": "Vercel build log",
+      "uriTemplate": "vercel://deployments/{id}/build-log",
+      "description": "The full build log of one deployment, as JSON: at most 5000 lines of 1000 characters, with secrets redacted and truncated set when Vercel had more. The lines are under untrusted_content.",
+      "mimeType": "application/json"
+    },
+    {
+      "name": "vercel_deployment",
+      "title": "Vercel deployment",
+      "uriTemplate": "vercel://deployments/{id}",
+      "description": "One deployment of a connected Vercel project, as JSON: state, environment, dates and commit SHA. URL, commit message, branch, creator and error message are under untrusted_content.",
+      "mimeType": "application/json"
+    }
+  ]
+}

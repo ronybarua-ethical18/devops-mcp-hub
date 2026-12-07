@@ -1,7 +1,7 @@
 // Turns anything a tool or resource read throws into a reply the model can act on: an isError result or a JSON-RPC error.
 // Known hub errors keep their fixed message and fix-it hint; anything else is logged and hidden behind fixed text.
 
-import { GithubReadError } from "@hub/core";
+import { HubReadError } from "@hub/core";
 import {
   type CallToolResult,
   ProtocolError,
@@ -21,7 +21,7 @@ export const INTERNAL_ERROR_TEXT =
  * Clients branch on these numbers: never renumber or reuse one without a new ADR (see docs/adr/0006-hub-json-rpc-error-codes.md).
  */
 export const HUB_ERROR_CODES = {
-  /** An admin must act: connect GitHub, finish the App install, or fix the App's access. */
+  /** An admin must act: connect GitHub or Vercel, finish the App install, or fix the hub's access. */
   adminActionRequired: -32090,
   /** Too many calls: the hub's own per-tool limit or GitHub's. data.retryAfterSeconds says how long to wait when known. */
   rateLimited: -32091,
@@ -32,9 +32,14 @@ export function rateLimitedText(retryAfterSeconds: number): string {
   return `Too many calls to this tool or resource for your org (rate_limited).\nTry again after retryAfterSeconds. retryAfterSeconds: ${retryAfterSeconds}`;
 }
 
+/** Fixed text for a call or read the client cancelled: never the error's own message or hint. */
+export const CANCELLED_TEXT =
+  "The request was cancelled before it finished (cancelled).\nSend it again if you still need the result.";
+
 /** The text the model sees for any thrown value. Known errors keep their fixed message and hint; anything else is logged and hidden. */
 export function errorText(error: unknown, name: string, logError: LogError): string {
-  if (error instanceof GithubReadError) {
+  if (error instanceof HubReadError) {
+    if (error.kind === "cancelled") return CANCELLED_TEXT;
     const wait =
       error.retryAfterSeconds === undefined ? "" : ` retryAfterSeconds: ${error.retryAfterSeconds}`;
     return `${error.message} (${error.kind}).\n${error.hint}${wait}`;
@@ -51,7 +56,7 @@ export function toErrorResult(error: unknown, tool: string, logError: LogError):
 
 /**
  * Any thrown value -> a JSON-RPC error for a resource read. The SDK sends a thrown error's message and code as is,
- * so only these fixed-text errors may leave a read. Another org's repo gets the same error as a missing one.
+ * so only these fixed-text errors may leave a read. Another org's repo or project gets the same error as a missing one.
  */
 export function toResourceError(
   error: unknown,
@@ -60,14 +65,16 @@ export function toResourceError(
   logError: LogError,
 ): ProtocolError {
   const text = errorText(error, name, logError);
-  if (!(error instanceof GithubReadError)) {
+  if (!(error instanceof HubReadError)) {
     return new ProtocolError(ProtocolErrorCode.InternalError, text);
   }
+  // kind is a plain string on the shared base, so unknown kinds fall through to InternalError.
   switch (error.kind) {
     case "invalid_input":
       return new ProtocolError(ProtocolErrorCode.InvalidParams, text);
     case "not_found":
     case "repo_not_allowed":
+    case "project_not_allowed":
       return new ResourceNotFoundError(uri, text);
     case "not_connected":
     case "no_installation":
@@ -82,8 +89,11 @@ export function toResourceError(
           ? undefined
           : { retryAfterSeconds: error.retryAfterSeconds },
       );
-    case "timeout":
-    case "upstream":
+    case "cancelled":
+      // JSON-RPC has no cancelled code; the client that cancelled usually never reads this reply.
+      return new ProtocolError(ProtocolErrorCode.InternalError, CANCELLED_TEXT);
+    default:
+      // timeout, upstream and any kind a later provider adds.
       return new ProtocolError(ProtocolErrorCode.InternalError, text);
   }
 }

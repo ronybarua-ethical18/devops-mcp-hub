@@ -1,21 +1,17 @@
-// Builds the tool context for one /mcp request (the caller plus a GitHub read service locked to the caller's org),
+// Builds the tool context for one /mcp request (the caller plus read services locked to the caller's org),
 // and the lookup of which providers' tools that org may see. Without a GitHub App, GitHub is neither callable nor shown.
 
+import { randomUUID } from "node:crypto";
 import {
   createGithubReadService,
+  createVercelReadService,
   GithubReadError,
   HINTS,
   listConnectedProviders,
   type GithubReadService,
 } from "@hub/core";
-import {
-  forOrg,
-  type IntegrationsRepo,
-  type MasterKey,
-  type PrismaClient,
-  type ProviderName,
-} from "@hub/db";
-import type { GithubClient } from "@hub/integrations";
+import type { IntegrationsRepo, OrgRepositories, ProviderName } from "@hub/db";
+import type { GithubClient, VercelClient } from "@hub/integrations";
 import type { ToolContext } from "@hub/mcp";
 import type { Caller } from "./auth.js";
 
@@ -29,28 +25,43 @@ export const unconfiguredGithub: GithubReadService = Object.freeze({
   getCommit: notConnected,
 });
 
+/** The org repositories the read services use. */
+export type ReadRepos = Pick<OrgRepositories, "integrations" | "connections" | "credentials">;
+
 export interface ContextDeps {
-  prisma: PrismaClient;
-  master: MasterKey;
+  /** The caller's org repositories; deps.ts passes forOrg(prisma, orgId, { master }). */
+  reposFor: (orgId: string) => ReadRepos;
   /** Unset when the server has no GitHub App configured. */
   github: GithubClient | undefined;
+  /** Needs no server config: each org's token is stored sealed and revealed per call. */
+  vercel: VercelClient;
 }
 
-/** Returns a function that builds a fresh context per request, scoped to the caller's org through forOrg. */
+/**
+ * Returns a function that builds a fresh context per request, scoped to the caller's org. Each request gets its own
+ * trace id, written with every credential.reveal audit entry of that request, and the caller's user as the actor.
+ */
 export function createContextFactory(deps: ContextDeps): (caller: Caller) => ToolContext {
-  const { prisma, master, github } = deps;
+  const { reposFor, github, vercel } = deps;
   return (caller) => {
     const auth = { orgId: caller.orgId, userId: caller.userId };
-    if (github === undefined) return { auth, github: unconfiguredGithub };
-    const { integrations, connections } = forOrg(prisma, caller.orgId, { master });
-    return { auth, github: createGithubReadService({ integrations, connections, github }) };
+    const { integrations, connections, credentials } = reposFor(caller.orgId);
+    const actor = { actorId: caller.userId, traceId: randomUUID() };
+    return {
+      auth,
+      github:
+        github === undefined
+          ? unconfiguredGithub
+          : createGithubReadService({ integrations, connections, github }),
+      vercel: createVercelReadService({ integrations, connections, credentials, vercel, actor }),
+    };
   };
 }
 
 export interface ProvidersLookupDeps {
   /** The org's integrations repo; index.ts passes forOrg(...).integrations. */
   integrationsFor: (orgId: string) => Pick<IntegrationsRepo, "listActive">;
-  /** Providers this server can call at all (GitHub only with a GitHub App configured). */
+  /** Providers this server can call at all (Vercel always, GitHub only with a GitHub App). */
   reachable: ReadonlySet<ProviderName>;
 }
 

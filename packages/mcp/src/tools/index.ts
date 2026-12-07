@@ -6,6 +6,9 @@ import type { HubTool } from "../tool.js";
 import { getCommitTool } from "./get-commit.js";
 import { listPullRequestsTool } from "./list-pull-requests.js";
 import { listReposTool } from "./list-repos.js";
+import { getBuildLogTool } from "./vercel-get-build-log.js";
+import { listDeploymentsTool } from "./vercel-list-deployments.js";
+import { listVercelProjectsTool } from "./vercel-list-projects.js";
 import { whoamiTool } from "./whoami.js";
 
 export const hubTools: readonly HubTool<ToolContext>[] = [
@@ -13,4 +16,7 @@ export const hubTools: readonly HubTool<ToolContext>[] = [
   listReposTool,
   listPullRequestsTool,
   getCommitTool,
+  listVercelProjectsTool,
+  listDeploymentsTool,
+  getBuildLogTool,
 ];
