@@ -86,10 +86,14 @@ export function checkLimit(limit: number | undefined): number {
   return limit;
 }
 
-/** Cut `text` to `max` characters and say how much was cut. */
-export function capText(text: string, max: number): string {
-  if (text.length <= max) return text;
-  return `${text.slice(0, max)}[truncated: ${text.length - max} more characters]`;
+/**
+ * Cut `text` to `max` characters and say how much was cut. `originalLength` is the length before
+ * an earlier cut (the adapter's per-line cap), so the count is from what the provider sent.
+ */
+export function capText(text: string, max: number, originalLength = text.length): string {
+  const total = Math.max(originalLength, text.length);
+  if (total <= max) return text;
+  return `${text.slice(0, max)}[truncated: ${total - max} more characters]`;
 }
 
 function decode(cursor: string): unknown {

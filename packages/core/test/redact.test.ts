@@ -94,6 +94,107 @@ describe("redactSecrets", () => {
     expect(out.count).toBe(0);
   });
 
+  // Standard base64 keeps "/" in the value; fake values, built in pieces so none is a real key.
+  const slashSecrets = [
+    "aB3dE5/" + "gH7jK9mN1pQ3rS5tU7vW9xY1zA3bC5dE7fG9h",
+    "Zk8/" + "Pq2rT9vW/" + "x4Yb7Nc1Lm5/" + "Hd3Gf6Js0Ka9Q",
+    "wJalrXUtnFEMI/" + "K7MDENG/" + "bPxRfiCYEXAMPLEKEY",
+    "Qm9/" + "vRt7Ux2Yz/" + "5Bc8De1Fg4/" + "Hi7Jk0Lm3No6",
+    // A "/" at the start or end, or a "//", is ordinary base64 and not a path signal.
+    "/iWJDLdr1oQS4" + "MUFoudk9Pse",
+    "HsuFtdxU0s6Iut" + "uBMJRDn0e/",
+    "ACfm6ua5OjHkSyGCp/" + "9zoo0Uyo0ADBg/",
+    "jOzzX8RnzTTjwQwbsIFMcj//" + "8VxKq3Xt",
+    "dKMtJ7v//muYpxRjanCU9/" + "QqDMAwdmMgq07mAHXe",
+  ];
+
+  it.each(slashSecrets)("redacts a base64 secret that contains /: %s", (secret) => {
+    const cases: Array<[string, string]> = [
+      [`value=${secret}`, "value=[REDACTED:high_entropy]"],
+      [`using key ${secret} in build`, "using key [REDACTED:high_entropy] in build"],
+      [`key ${secret}. Done`, "key [REDACTED:high_entropy]. Done"],
+      [`{"value":"${secret}"}`, '{"value":"[REDACTED:high_entropy]"}'],
+      [`{\\"value\\":\\"${secret}\\"}`, '{\\"value\\":\\"[REDACTED:high_entropy]\\"}'],
+    ];
+    for (const [input, expected] of cases) {
+      const out = redactSecrets(input);
+      expect(out.text).toBe(expected);
+      expect(out.count).toBe(1);
+      expect(redactSecrets(out.text)).toEqual({ text: out.text, count: 0 });
+    }
+  });
+
+  it("keeps paths, URLs, chunk names and ids that contain /", () => {
+    const integrity = "sha512-" + "Zk8/Pq2rT9vW/x4Yb7Nc1Lm5/" + "Hd3Gf6Js0Ka9Q+Ab1/Cd2Ef3Gh4==";
+    const lines = [
+      "/vercel/path0/node_modules/.pnpm/next@15.0.3_react-dom@19.0.0_react@19.0.0/node_modules/next/dist/server.js",
+      "/vercel/output/static/_next/static/chunks/app/page-8f2e1a3b4c5d6e7f.js",
+      "/vercel/path0/.next/server/app/page.js",
+      "/_next/static/css/Ab3xYz9KqLm2Np4R.css",
+      "/api/v1/Users/42",
+      "/opt/buildhome/.cache/pnpm",
+      "src/app/page.tsx",
+      "src/components/Button/index.tsx",
+      ".next/static/chunks/abc123def456ghi789jkl012.js",
+      "static/chunks/pages/_app-1a2b3c4d5e6f7a8b.js",
+      "static/chunks/app/layout-8f2e1a3b4c5d6e7f.js",
+      "static/chunks/webpack-8f2e1a3b4c5d6e7f9a0b.js",
+      "/_next/static/Ab3xYz9KqLm2Np4Rs6Tu8/_buildManifest.js",
+      "_next/static/Ab3xYz9KqLm2Np4Rs6Tu8/_ssgManifest.js",
+      "https://example.com/api/v1/users/42",
+      "GET https://web-abc123def456.vercel.app/api/Hx7Kp2Qz9Lm4Vb8Nc3/items 200",
+      "example.com/foo",
+      `"integrity": "${integrity}"`,
+      `integrity=${integrity}`,
+      "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3/a94a8fe5ccb19ba61c4c0873d391e987982fbbd3",
+      "123e4567-e89b-12d3-a456-426614174000/123e4567-e89b-12d3-a456-426614174000",
+      "dpl_7Hq2abcDEF123456789xyzABC/prj_7Hq2abcDEF123456789xyzABC",
+      "team_7Hq2abcDEF123456789xyzABC/dpl_7Hq2abcDEF123456789xyzABC",
+      "refs/heads/feature/Abc123-fix",
+    ];
+    for (const line of lines) {
+      const out = redactSecrets(line);
+      expect(out.text).toBe(line);
+      expect(out.count).toBe(0);
+    }
+  });
+
+  it("still judges a mixed-case file name and a random run inside a path", () => {
+    const random = "Zk3Qp9Xv2Lm8Ty5Bn7Wc4Rh6Jd1Fs0Ga";
+    const out = redactSecrets(`static/chunks/${random}.js and /api/hook/${random}/x`);
+    expect(out.text).toBe(
+      "static/chunks/[REDACTED:high_entropy].js and /api/hook/[REDACTED:high_entropy]/x",
+    );
+    expect(out.count).toBe(2);
+  });
+
+  it("ends a secret-named value at a truncation marker at the end of a line", () => {
+    const marker = "[truncated: 49500 more characters]";
+    const cases: Array<[string, string]> = [
+      [`API_TOKEN=abcdefghij0123${marker}`, `API_TOKEN=[REDACTED:secret_value]${marker}`],
+      [`{"token": "abcdefghij0123${marker}`, `{"token": "[REDACTED:secret_value]${marker}`],
+      [
+        `{\\"token\\":\\"abcdefghij0123${marker}`,
+        `{\\"token\\":\\"[REDACTED:secret_value]${marker}`,
+      ],
+      [`password: 'abc''def${marker}\nnext`, `password: '[REDACTED:secret_value]${marker}\nnext`],
+    ];
+    for (const [input, expected] of cases) {
+      const out = redactSecrets(input);
+      expect(out.text).toBe(expected);
+      expect(out.count).toBe(1);
+      expect(redactSecrets(out.text)).toEqual({ text: out.text, count: 0 });
+    }
+  });
+
+  it("does not let a marker in the middle of a line end a value early", () => {
+    // Unquoted: the value runs to whitespace as before (the marker's own space).
+    const out = redactSecrets("API_TOKEN=abc[truncated: 5 more characters]def tail");
+    expect(out.text).toBe("API_TOKEN=[REDACTED:secret_value] 5 more characters]def tail");
+    const quoted = redactSecrets('"token": "abc[truncated: 5 more characters]def" tail');
+    expect(quoted.text).toBe('"token": "[REDACTED:secret_value]" tail');
+  });
+
   it("is idempotent", () => {
     const text = [
       ...known.map(([, secret]) => secret),
@@ -200,6 +301,14 @@ describe("redactSecrets", () => {
     ["entropy random run", rep("Zk3Qp9Xv2Lm8Ty5Bn7Wc4Rh6Jd1Fs0Ga")],
     ["entropy integrity", rep("sha512-")],
     ["entropy name=value", rep("NAME=")],
+    ["slash base64 units", rep("Ab1/")],
+    ["slash lowercase units", rep("a/")],
+    ["slash only", "/".repeat(MB2)],
+    ["slash random span", rep("Zk8/Pq2rT9vW/x4Yb7Nc1Lm5/Hd3Gf6Js0Ka9Q")],
+    ["slash name=value", rep("NAME=Ab1/")],
+    ["slash path segments", rep("src/Ab3/x9/")],
+    ["marker lines", rep("API_TOKEN=abc[truncated: 1 more characters]\n")],
+    ["marker heads", rep("TOKEN=[truncated: ")],
   ];
   const best = (input: string) => {
     let min = Infinity;

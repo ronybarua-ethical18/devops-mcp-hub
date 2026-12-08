@@ -348,6 +348,48 @@ describe("getBuildLog", () => {
     "Done",
   ];
 
+  it("counts the cut marker from the line's original length", async () => {
+    const huge = "q".repeat(50_000);
+    const { service } = setup({}, { log: ["start", huge, "Error: boom"] });
+    const excerpt = await service.getBuildLog({ id: "dpl_one" }, call());
+    const line = excerpt.untrusted_content.tail[1] ?? "";
+    expect(line).toBe("q".repeat(MAX_LINE_CHARS) + "[truncated: 49500 more characters]");
+    expect(excerpt.redactions).toBe(0);
+    const full = await service.getFullBuildLog({ id: "dpl_one" }, call());
+    expect(full.untrusted_content.lines[1]).toBe(
+      "q".repeat(MAX_FULL_LINE_CHARS) + "[truncated: 49000 more characters]",
+    );
+    expect(full.redactions).toBe(0);
+  });
+
+  it("keeps the cut marker whole when the cut falls inside a secret-named value", async () => {
+    const secret = "Sx9" + "q".repeat(49_997);
+    const pad = "x ".repeat(240); // 480 chars, so the 500 cut falls inside the value
+    const forms = [
+      `${pad}API_TOKEN=${secret}`,
+      `${pad}{"token": "${secret}`,
+      `${pad}{\\"token\\":\\"${secret}`,
+    ];
+    const { service } = setup({}, { log: [...forms, "Error: boom"] });
+    const excerpt = await service.getBuildLog({ id: "dpl_one" }, call());
+    const full = await service.getFullBuildLog({ id: "dpl_one" }, call());
+    const heads = [`${pad}API_TOKEN=`, `${pad}{"token": "`, `${pad}{\\"token\\":\\"`];
+    heads.forEach((head, k) => {
+      const shortN = (forms[k] ?? "").length - MAX_LINE_CHARS;
+      const fullN = (forms[k] ?? "").length - MAX_FULL_LINE_CHARS;
+      expect(excerpt.untrusted_content.tail[k]).toBe(
+        `${head}[REDACTED:secret_value][truncated: ${shortN} more characters]`,
+      );
+      expect(full.untrusted_content.lines[k]).toBe(
+        `${head}[REDACTED:secret_value][truncated: ${fullN} more characters]`,
+      );
+    });
+    expect(JSON.stringify(excerpt)).not.toContain("Sx9q");
+    expect(JSON.stringify(full)).not.toContain("Sx9q");
+    expect(excerpt.redactions).toBe(3);
+    expect(full.redactions).toBe(3);
+  });
+
   it("redacts before returning", async () => {
     const { service } = setup({}, { log: secretLog });
     const result = await service.getBuildLog({ id: "dpl_one" }, call());

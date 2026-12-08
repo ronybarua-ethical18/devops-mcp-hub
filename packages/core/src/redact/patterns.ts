@@ -84,3 +84,13 @@ export const KEEP_PREFIX = /^(?:dpl_|prj_|team_|sha512-|sha384-|sha256-|sha1-)/;
 
 export const MIN_ENTROPY_LENGTH = 24;
 export const MIN_ENTROPY_BITS = 4.0;
+/** Cap on the entropy a "/"-joined value needs (below the cap the bar is log2(length) - 0.7). */
+export const SLASH_MAX_ENTROPY_BITS = 4.5;
+
+/**
+ * The cut marker the Vercel service appends to a line it cut (`capText` in core/src/vercel/input.ts),
+ * matched only at the end of a line. A secret-named value stops before it, so the marker survives.
+ */
+export const TRUNCATION_MARKER_AT_END = /\[truncated: [0-9]{1,16} more characters\]$/;
+/** Longest possible marker: the tail slice that TRUNCATION_MARKER_AT_END is tested on. */
+export const TRUNCATION_MARKER_MAX_LENGTH = 48;

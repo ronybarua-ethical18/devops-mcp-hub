@@ -3,7 +3,11 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { HttpResponse, http } from "msw";
-import { createVercelClient, type VercelClient } from "../../src/vercel/client.js";
+import {
+  MAX_LOG_LINE_CHARS,
+  createVercelClient,
+  type VercelClient,
+} from "../../src/vercel/client.js";
 import { VercelError } from "../../src/vercel/errors.js";
 import { DEFAULT_BASE_URL } from "../../src/vercel/http.js";
 import {
@@ -294,7 +298,29 @@ describe("readBuildLog", () => {
       }),
     );
     const log = await make().readBuildLog(team, DEPLOYMENT_ID, { maxLines: 100 });
-    expect(log).toEqual({ lines: ["npm run build", "a", "b"], truncated: false });
+    expect(log).toEqual({
+      lines: ["npm run build", "a", "b"],
+      lineLengths: [13, 1, 1],
+      truncated: false,
+    });
+  });
+
+  it("cuts each collected line to 1000 characters and keeps its original length", async () => {
+    server.use(
+      http.get(`${API}/v3/deployments/${DEPLOYMENT_ID}/events`, () =>
+        HttpResponse.json([
+          { type: "stdout", created: 1, payload: { text: "y".repeat(50_000) + "\nshort" } },
+        ]),
+      ),
+    );
+    const log = await make().readBuildLog(team, DEPLOYMENT_ID, { maxLines: 100 });
+    expect(log.lines).toHaveLength(2);
+    expect(log.lines[0]).toBe("y".repeat(MAX_LOG_LINE_CHARS));
+    expect(log.lines[0]).toHaveLength(1000);
+    expect(log.lines[1]).toBe("short");
+    // The original length is kept, so the service can say how much was cut.
+    expect(log.lineLengths).toEqual([50_000, 5]);
+    expect(log.truncated).toBe(false);
   });
 
   it("pages with since, drops the inclusive boundary duplicate and sees all 12000 lines", async () => {

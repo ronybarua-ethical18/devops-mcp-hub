@@ -11,7 +11,7 @@ import type {
   RevealContext,
   VercelConnectsRepo,
 } from "@hub/db";
-import { VercelError } from "@hub/integrations";
+import { MAX_LOG_LINE_CHARS, VercelError } from "@hub/integrations";
 import type {
   VercelAuth,
   VercelCallOptions,
@@ -125,7 +125,12 @@ export function fakeVercel(
         for (let done = size; done < all.length; done += size)
           o.onPage?.(Math.min(done, o.maxLines));
         o.onPage?.(Math.min(all.length, o.maxLines));
-        return { lines: all, truncated: false };
+        // Like the real adapter: each line cut to MAX_LOG_LINE_CHARS, its original length kept.
+        return {
+          lines: all.map((line) => line.slice(0, MAX_LOG_LINE_CHARS)),
+          lineLengths: all.map((line) => line.length),
+          truncated: false,
+        };
       },
     ),
   } satisfies VercelClient;

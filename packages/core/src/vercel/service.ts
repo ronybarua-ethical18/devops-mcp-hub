@@ -282,7 +282,10 @@ export function createVercelReadService(deps: VercelReadDeps): VercelReadService
           : { signal: call.signal, onPage: (linesSoFar: number) => call.progress(linesSoFar) }),
       })
       .catch((error: unknown) => fromAdapterError(error, HINTS.deployment_not_found));
-    const kept = log.lines.slice(0, MAX_FULL_LINES).map((line) => capText(line, maxChars));
+    // The adapter already cut each line; lineLengths keeps what Vercel sent, so the marker counts from it.
+    const kept = log.lines
+      .slice(0, MAX_FULL_LINES)
+      .map((line, k) => capText(line, maxChars, log.lineLengths[k] ?? line.length));
     if (kept.length === 0) return { lines: [], truncated: log.truncated, redactions: 0 };
     const redacted = redactSecrets(kept.join("\n"));
     return {

@@ -39,6 +39,13 @@ export interface VercelDeployment {
   errorMessage: string | null;
 }
 
+/** Build-log lines, each cut to MAX_LOG_LINE_CHARS; lineLengths[i] is line i's length as Vercel sent it. */
+export interface BuildLog {
+  lines: string[];
+  lineLengths: number[];
+  truncated: boolean;
+}
+
 export interface VercelCallOptions {
   signal?: AbortSignal;
 }
@@ -65,7 +72,7 @@ export interface VercelClient {
       maxLines: number;
       onPage?: (linesSoFar: number) => void;
     },
-  ): Promise<{ lines: string[]; truncated: boolean }>;
+  ): Promise<BuildLog>;
 }
 
 const DEPLOYMENT_ID = /^dpl_[A-Za-z0-9]{1,64}$/;
@@ -75,6 +82,8 @@ const PROJECT_NAME = /^(?!\.{1,2}$)[a-z0-9._-]{1,100}$/;
 const MAX_EVENT_PAGES = 50;
 const EVENT_PAGE_SIZE = 1000;
 const LOG_EVENT_TYPES = new Set(["stdout", "stderr", "command"]);
+/** Each collected line is cut to this many characters, so huge lines are not held in memory. */
+export const MAX_LOG_LINE_CHARS = 1000;
 
 function invalid(detail: string): VercelError {
   return new VercelError("invalid_input", { detail });
@@ -203,10 +212,12 @@ export function createVercelClient(o: { baseUrl?: string; timeoutMs?: number } =
       checkDeploymentId(id);
       if (!Number.isInteger(opts.maxLines) || opts.maxLines < 1) throw invalid("bad maxLines");
       const lines: string[] = [];
+      const lineLengths: number[] = [];
+      const done = (truncated: boolean): BuildLog => ({ lines, lineLengths, truncated });
       let since: number | undefined;
       let seen = new Set<string>();
       for (let page = 0; ; page += 1) {
-        if (page >= MAX_EVENT_PAGES) return { lines, truncated: true };
+        if (page >= MAX_EVENT_PAGES) return done(true);
         if (opts.signal?.aborted === true) throw new VercelError("cancelled");
         const params: Record<string, string> = {
           direction: "forward",
@@ -239,16 +250,17 @@ export function createVercelClient(o: { baseUrl?: string; timeoutMs?: number } =
           const text = event.payload?.text ?? event.text;
           if (!LOG_EVENT_TYPES.has(event.type) || text === null || text === undefined) continue;
           for (const line of text.split("\n")) {
-            if (lines.length >= opts.maxLines) return { lines, truncated: true };
-            lines.push(line);
+            if (lines.length >= opts.maxLines) return done(true);
+            lines.push(line.length > MAX_LOG_LINE_CHARS ? line.slice(0, MAX_LOG_LINE_CHARS) : line);
+            lineLengths.push(line.length);
           }
         }
         opts.onPage?.(lines.length);
         const more = events.length >= EVENT_PAGE_SIZE;
-        if (lines.length >= opts.maxLines) return { lines, truncated: more };
-        if (!more) return { lines, truncated: false };
+        if (lines.length >= opts.maxLines) return done(more);
+        if (!more) return done(false);
         // A full page we cannot move past (nothing new, or no timestamp): lines are missing.
-        if (fresh === 0 || lastCreated === undefined) return { lines, truncated: true };
+        if (fresh === 0 || lastCreated === undefined) return done(true);
         if (lastCreated === since) {
           for (const key of boundary) seen.add(key);
         } else {
