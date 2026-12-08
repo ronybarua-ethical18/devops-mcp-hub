@@ -449,4 +449,4 @@ No schema change: the `Provider.vercel`, `Credential` and `ProjectConnection` ta
 ## Open items for the reviewer
 
 - `apps/server/src/redact.ts` (log redaction) and `packages/core/src/redact` now overlap on token patterns. Merging them is left as a follow-up issue, so this PR doesn't touch the logger.
-- `traceId` is a fresh UUID per `/mcp` request until Phase 9 threads one trace through tool calls and audit.
+- `traceId` is a fresh UUID per tool call or resource read (also over stdio, where one context serves the session) until Phase 9 joins it to the log `trace_id`.

@@ -38,15 +38,16 @@ export interface ContextDeps {
 }
 
 /**
- * Returns a function that builds a fresh context per request, scoped to the caller's org. Each request gets its own
- * trace id, written with every credential.reveal audit entry of that request, and the caller's user as the actor.
+ * Returns a function that builds a fresh context per request, scoped to the caller's org. The caller's user is the
+ * actor; each tool call or resource read gets its own trace id for its credential.reveal audit entries, also over
+ * stdio, where one context serves the whole session.
  */
 export function createContextFactory(deps: ContextDeps): (caller: Caller) => ToolContext {
   const { reposFor, github, vercel } = deps;
   return (caller) => {
     const auth = { orgId: caller.orgId, userId: caller.userId };
     const { integrations, connections, credentials } = reposFor(caller.orgId);
-    const actor = { actorId: caller.userId, traceId: randomUUID() };
+    const actor = { actorId: caller.userId, newTraceId: () => randomUUID() };
     return {
       auth,
       github:

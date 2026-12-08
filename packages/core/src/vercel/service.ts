@@ -1,5 +1,5 @@
 // The Vercel read service: lists connected projects and their deployments, and reads redacted build logs.
-// Only projects on the org's allowlist are read; the token is revealed (audited) once per call; provider text is untrusted.
+// Only projects on the org's allowlist are read; the token is revealed (audited) under one trace id per call; provider text is untrusted.
 
 import type {
   ActiveIntegration,
@@ -52,8 +52,18 @@ export interface VercelReadDeps {
   connections: ConnectionsRepo;
   credentials: CredentialsRepo;
   vercel: VercelClient;
-  /** Who is calling, and the trace id written with each credential.reveal audit event. */
-  actor: { actorId: string; traceId: string };
+  /**
+   * Who is calling, and where each call gets its trace id: one per tool call or resource read, written with every
+   * credential.reveal audit event of that call. Per call, not per service, because over stdio one service serves a
+   * whole session.
+   */
+  actor: { actorId: string; newTraceId: () => string };
+}
+
+/** The actor of one call: the caller and the call's own trace id. */
+interface CallActor {
+  actorId: string;
+  traceId: string;
 }
 
 export interface ProjectList {
@@ -173,16 +183,22 @@ interface FoundDeployment {
 export function createVercelReadService(deps: VercelReadDeps): VercelReadService {
   const { integrations, connections, credentials, vercel, actor } = deps;
 
+  /** A fresh trace id for one call; every reveal of that call is audited under it. */
+  function startCall(): CallActor {
+    return { actorId: actor.actorId, traceId: actor.newTraceId() };
+  }
+
   /** Reveal (audited) the newest token of this integration. Held only by the caller's local variable. */
   async function authFor(
     integration: ActiveIntegration,
     call: CallContext | undefined,
+    audit: CallActor,
   ): Promise<VercelAuth | null> {
     // An already-cancelled call reveals nothing, so it leaves no credential.reveal audit entry.
     if (call?.signal.aborted === true) throw new VercelReadError("cancelled", HINTS.cancelled);
     const credentialId = await credentials.latestFor(integration.id);
     if (credentialId === null) return null;
-    const token = await credentials.reveal(credentialId, actor);
+    const token = await credentials.reveal(credentialId, audit);
     if (token === null) return null;
     return { token, teamId: integration.externalAccountId };
   }
@@ -203,6 +219,7 @@ export function createVercelReadService(deps: VercelReadDeps): VercelReadService
     call: CallContext | undefined,
   ): Promise<FoundDeployment> {
     checkDeploymentId(id);
+    const audit = startCall();
     const active = await integrations.listActive("vercel");
     if (active.length === 0) throw new VercelReadError("not_connected", HINTS.not_connected);
 
@@ -210,7 +227,7 @@ export function createVercelReadService(deps: VercelReadDeps): VercelReadService
     const revealed = new Map<string, VercelAuth | null>();
     async function authOnce(integration: ActiveIntegration): Promise<VercelAuth | null> {
       if (!revealed.has(integration.id))
-        revealed.set(integration.id, await authFor(integration, call));
+        revealed.set(integration.id, await authFor(integration, call, audit));
       return revealed.get(integration.id) ?? null;
     }
     /** getDeployment with this token; "missing" or "refused" when the token cannot read it. */
@@ -322,7 +339,7 @@ export function createVercelReadService(deps: VercelReadDeps): VercelReadService
         await requireConnected();
         throw new VercelReadError("project_not_allowed", HINTS.project_not_allowed);
       }
-      const auth = await authFor(found.integration, call);
+      const auth = await authFor(found.integration, call, startCall());
       if (auth === null) throw new VercelReadError("not_connected", HINTS.not_connected);
 
       const page = await vercel

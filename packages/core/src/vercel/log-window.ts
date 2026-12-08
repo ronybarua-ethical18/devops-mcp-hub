@@ -11,7 +11,8 @@ const ERROR_LINE = /\b(?:error|failed|exited with)\b|\bERR!/i;
 
 /**
  * The last TAIL_LINES lines, and the lines from WINDOW_BEFORE before to WINDOW_AFTER after the first
- * error line. The window is null when there is no error line or it is already in the tail.
+ * error line. The window is null when there is no error line or it is already in the tail, and it stops
+ * where the tail starts, so no line is returned twice.
  */
 export function excerpt(lines: string[]): {
   tail: string[];
@@ -22,5 +23,6 @@ export function excerpt(lines: string[]): {
   const errorAt = lines.findIndex((line) => ERROR_LINE.test(line));
   if (errorAt === -1 || errorAt >= tailStart) return { tail, errorWindow: null };
   const start = Math.max(0, errorAt - WINDOW_BEFORE);
-  return { tail, errorWindow: { start, lines: lines.slice(start, errorAt + WINDOW_AFTER + 1) } };
+  const end = Math.min(errorAt + WINDOW_AFTER + 1, tailStart);
+  return { tail, errorWindow: { start, lines: lines.slice(start, end) } };
 }

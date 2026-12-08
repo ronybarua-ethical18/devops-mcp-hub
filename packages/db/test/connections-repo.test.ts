@@ -1,5 +1,5 @@
 // Tests for the connections repository: "is this repo connected for this org, and through what?"
-// Uses a fake tenant client; proves case-insensitive matching, revoked integrations ignored, stable picks, project names.
+// Uses a fake tenant client; proves case-insensitive GitHub and exact Vercel matching, revoked integrations ignored, stable picks, project names.
 
 import { describe, expect, it, vi } from "vitest";
 import { createConnectionsRepo } from "../src/repositories/connections.js";
@@ -65,6 +65,21 @@ describe("connections repository", () => {
     // Second guard: even if the database matched loosely, a different repo never resolves.
     const { repo } = setup([github], [{ ...row, externalRef: "acme/my-api" }]);
     expect(await repo.findRepo("github", "acme/my_api")).toBeNull();
+  });
+
+  it("matches a Vercel project id exactly: its ids are case-sensitive", async () => {
+    const vercel: ActiveIntegration = { id: "v1", provider: "vercel", externalAccountId: null };
+    const stored = { id: "c2", projectId: "p2", integrationId: "v1", externalRef: "prj_AbC" };
+    const { repo, findMany } = setup([vercel], [stored]);
+    expect(await repo.findRepo("vercel", "prj_AbC")).toMatchObject({ externalRef: "prj_AbC" });
+    expect(findMany.mock.calls[0]?.[0]).toMatchObject({
+      where: { externalRef: { equals: "prj_AbC" } },
+    });
+    expect(findMany.mock.calls[0]?.[0]).not.toMatchObject({
+      where: { externalRef: { mode: "insensitive" } },
+    });
+    // Second guard: a row that differs only in case never resolves, even if the database returned it.
+    expect(await repo.findRepo("vercel", "prj_abc")).toBeNull();
   });
 
   it("returns null without querying connections when no active integration exists", async () => {

@@ -88,20 +88,27 @@ export function createConnectionsRepo(
       // traversal, because it can only pin the org on the top-level table.
       const active = await integrations.listActive(provider);
       if (active.length === 0) return null;
+      // GitHub treats owner/repo names case-insensitively. On Postgres Prisma runs that as ILIKE
+      // without escaping, so _ and % would be wildcards: escape them (and \). Every other provider's
+      // ref is a case-sensitive id (Vercel's prj_...), matched exactly.
+      const caseless = provider === "github";
       const [row] = await db.projectConnection.findMany({
         where: {
           integrationId: { in: active.map((i) => i.id) },
-          // GitHub treats owner/repo names case-insensitively. On Postgres Prisma runs this as
-          // ILIKE without escaping, so _ and % would be wildcards: escape them (and \).
-          externalRef: { equals: escapeLike(externalRef), mode: "insensitive" },
+          externalRef: caseless
+            ? { equals: escapeLike(externalRef), mode: "insensitive" }
+            : { equals: externalRef },
         },
         orderBy: { createdAt: "asc" },
         take: 1,
         select: CONNECTION_FIELDS,
       });
       if (row === undefined) return null;
-      // Second guard on the allowlist: only the same name, differing in case at most, resolves.
-      if (row.externalRef.toLowerCase() !== externalRef.toLowerCase()) return null;
+      // Second guard on the allowlist: only the same ref resolves (for GitHub, differing in case at most).
+      const same = caseless
+        ? row.externalRef.toLowerCase() === externalRef.toLowerCase()
+        : row.externalRef === externalRef;
+      if (!same) return null;
       return toRepoConnection(row, active, await projectNames([row]));
     },
 

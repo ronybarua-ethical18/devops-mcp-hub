@@ -87,7 +87,7 @@ describe("createContextFactory", () => {
     });
   });
 
-  it("reveals under actor = the caller's user and a fresh trace id per request", async () => {
+  it("reveals under actor = the caller's user and a fresh trace id per call, also within one context", async () => {
     vercelServer.use(
       http.get(`${API}/v7/deployments`, () =>
         HttpResponse.json({ deployments: [], pagination: { count: 0, next: null, prev: null } }),
@@ -100,13 +100,15 @@ describe("createContextFactory", () => {
       vercel: vercelClient(),
     });
     await contextFor(caller).vercel.listDeployments({ project: PROJECT_ID });
-    await contextFor(caller).vercel.listDeployments({ project: PROJECT_ID });
-    expect(repos.audit).toHaveLength(2);
-    const [first, second] = repos.audit;
-    expect(first).toMatchObject({ actorId: caller.userId, action: "credential.reveal" });
-    expect(first?.traceId).toMatch(/^[0-9a-f-]{36}$/);
-    expect(second?.traceId).toMatch(/^[0-9a-f-]{36}$/);
-    expect(first?.traceId).not.toBe(second?.traceId);
+    // Over stdio one context serves the whole session: its calls must not share a trace id.
+    const session = contextFor(caller);
+    await session.vercel.listDeployments({ project: PROJECT_ID });
+    await session.vercel.listDeployments({ project: PROJECT_ID });
+    expect(repos.audit).toHaveLength(3);
+    expect(repos.audit[0]).toMatchObject({ actorId: caller.userId, action: "credential.reveal" });
+    const traces = repos.audit.map((entry) => entry.traceId);
+    for (const trace of traces) expect(trace).toMatch(/^[0-9a-f-]{36}$/);
+    expect(new Set(traces).size).toBe(3);
     expect(JSON.stringify(repos.audit)).not.toContain(TOKEN);
   });
 });

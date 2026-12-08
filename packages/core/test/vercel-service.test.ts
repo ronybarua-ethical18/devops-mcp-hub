@@ -15,6 +15,7 @@ import {
 } from "../src/index.js";
 import {
   ACTOR,
+  READ_ACTOR,
   connection,
   deployment,
   fakeRepos,
@@ -43,7 +44,7 @@ function setup(
 ) {
   const r = fakeRepos(repos);
   const client = fakeVercel(replies);
-  const service = createVercelReadService({ ...r, vercel: client, actor: ACTOR });
+  const service = createVercelReadService({ ...r, vercel: client, actor: READ_ACTOR });
   return { service, client, ...r };
 }
 
@@ -231,6 +232,32 @@ describe("token reveal", () => {
     expect(credentials.reveal).toHaveBeenCalledWith("cred-vi1", ACTOR);
     await service.listDeployments({ project: "prj_web" });
     expect(credentials.reveal).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives each call its own trace id, shared by every reveal of that call", async () => {
+    // One service for many calls, as over stdio: the trace id must still differ per call.
+    const second = { id: "vi2", provider: "vercel" as const, externalAccountId: "team_two" };
+    const r = fakeRepos({ active: [vercel, second], found: { prj_web: connection() } });
+    const client = fakeVercel();
+    // A says not_found, B finds it: one call, two reveals.
+    client.getDeployment.mockImplementation(async (auth) => {
+      if (auth.token === "tok-cred-vi1") throw new VercelError("not_found");
+      return deployment();
+    });
+    r.credentials.reveal.mockImplementation(async (credentialId: string) => `tok-${credentialId}`);
+    let n = 0;
+    const service = createVercelReadService({
+      ...r,
+      vercel: client,
+      actor: { actorId: "user-1", newTraceId: () => `trace-${++n}` },
+    });
+    r.connections.findRepo.mockResolvedValue(connection({ integration: second }));
+
+    await service.getBuildLog({ id: "dpl_one" }, call());
+    await service.listDeployments({ project: "prj_web" });
+
+    const traces = r.credentials.reveal.mock.calls.map(([, audit]) => audit.traceId);
+    expect(traces).toEqual(["trace-1", "trace-1", "trace-2"]);
   });
 
   it("puts the token in no error message or hint", async () => {

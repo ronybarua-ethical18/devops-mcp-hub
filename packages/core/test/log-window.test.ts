@@ -25,6 +25,16 @@ describe("excerpt", () => {
     expect(result.errorWindow?.lines).toEqual(lines.slice(10, 61));
   });
 
+  it("stops the window where the tail starts, so no line is returned twice", () => {
+    // Error at 80 of 300: the tail is 100..299, so the window is 70..99, not 70..120.
+    const lines = log(300, 80);
+    const result = excerpt(lines);
+    expect(result.errorWindow?.start).toBe(70);
+    expect(result.errorWindow?.lines).toEqual(lines.slice(70, 100));
+    const shown = [...(result.errorWindow?.lines ?? []), ...result.tail];
+    expect(new Set(shown).size).toBe(shown.length);
+  });
+
   it("gives no window when the error line is already in the tail", () => {
     expect(excerpt(log(300, 250)).errorWindow).toBeNull();
   });

@@ -23,6 +23,8 @@ import type {
 /** Obviously fake; tests check it never shows up in an output or error. */
 export const TOKEN = "vercel_fake_token_DO_NOT_LEAK_0123456789";
 export const ACTOR = { actorId: "user-1", traceId: "trace-1" };
+/** The read service's actor: every call gets trace id "trace-1" (ACTOR is what a reveal receives). */
+export const READ_ACTOR = { actorId: "user-1", newTraceId: () => "trace-1" };
 
 export const vercel: ActiveIntegration = {
   id: "vi1",
