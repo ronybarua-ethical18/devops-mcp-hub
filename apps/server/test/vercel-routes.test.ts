@@ -23,6 +23,7 @@ import {
   unusedVercel,
   vercelServer,
 } from "./support/vercel.js";
+import { unusedSentry } from "./support/sentry.js";
 
 const devOrg = "11111111-1111-4111-8111-111111111111";
 const dev = { orgId: devOrg, userId: "user_1" };
@@ -91,6 +92,7 @@ function start(setup: Setup = {}) {
         auth: c,
         github: unconfiguredGithub,
         vercel: unusedVercel,
+        sentry: unusedSentry,
       }),
       providersFor: async () => new Set<string>(),
       limiter: createRateLimiter({ limit: 1000, windowMs: 60_000 }),

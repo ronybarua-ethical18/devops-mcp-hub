@@ -1,5 +1,5 @@
 // Builds the Fastify app: the trace-id hook, /health, the OAuth protected resource metadata, /mcp forwarded to the MCP Hono
-// app, the dev-only GitHub install and Vercel connect routes when their deps are given, and app.mcpProvidersChanged(orgId).
+// app, the dev-only GitHub install, Vercel and Sentry connect routes when their deps are given, and app.mcpProvidersChanged(orgId).
 
 import { randomUUID } from "node:crypto";
 import { getRequestListener } from "@hono/node-server";
@@ -10,6 +10,7 @@ import type { Logger } from "pino";
 import { githubInstallRoutes, type GithubInstallDeps } from "./github/routes.js";
 import { runWithTrace } from "./logger.js";
 import { createMcpApp, type McpAppDeps } from "./mcp/http.js";
+import { sentryConnectRoutes, type SentryConnectDeps } from "./sentry/routes.js";
 import { vercelConnectRoutes, type VercelConnectDeps } from "./vercel/routes.js";
 
 export interface AppDeps {
@@ -23,6 +24,8 @@ export interface AppDeps {
   githubInstall?: GithubInstallDeps;
   /** POST /vercel/connect, with its own (dev) authenticator. Unset unless dev auth is configured; then it doesn't exist. */
   vercelConnect?: VercelConnectDeps;
+  /** POST /sentry/connect, with its own (dev) authenticator. Unset unless dev auth is configured; then it doesn't exist. */
+  sentryConnect?: SentryConnectDeps;
   /**
    * The RFC 9728 document, served (public, GET) at `url`'s path and at the root well-known path, so a client finds the
    * authorization server from a 401 alone. Set only when Auth0 is configured; built from config, never the request.
@@ -112,6 +115,14 @@ export function buildApp(deps: AppDeps) {
     app.register(
       vercelConnectRoutes({
         ...deps.vercelConnect,
+        providersChanged: (orgId) => app.mcpProvidersChanged(orgId),
+      }),
+    );
+  }
+  if (deps.sentryConnect !== undefined) {
+    app.register(
+      sentryConnectRoutes({
+        ...deps.sentryConnect,
         providersChanged: (orgId) => app.mcpProvidersChanged(orgId),
       }),
     );

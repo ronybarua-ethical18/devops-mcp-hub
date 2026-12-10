@@ -27,6 +27,7 @@ export {
 } from "./registry.js";
 export type { HubResourceTemplate } from "./resource.js";
 export { commitResource } from "./resources/commit.js";
+export { sentryIssueResource } from "./resources/sentry.js";
 export { vercelBuildLogResource, vercelDeploymentResource } from "./resources/vercel.js";
 export { hubResources } from "./resources/index.js";
 export type { HubDefinitions, HubServerOptions } from "./registry.js";

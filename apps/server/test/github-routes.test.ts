@@ -23,6 +23,7 @@ import { createInstallStates, type InstallStates } from "../src/github/state.js"
 import { createLogger } from "../src/logger.js";
 import { createDevAuthenticator, gateFrom, type McpAuthenticator } from "../src/mcp/auth.js";
 import { unconfiguredGithub } from "../src/mcp/context.js";
+import { unusedSentry } from "./support/sentry.js";
 import { unusedVercel } from "./support/vercel.js";
 
 const devOrg = "11111111-1111-4111-8111-111111111111";
@@ -79,6 +80,7 @@ function start(setup: Setup = {}) {
         auth: c,
         github: unconfiguredGithub,
         vercel: unusedVercel,
+        sentry: unusedSentry,
       }),
       providersFor: setup.providersFor ?? (async () => new Set<string>()),
       limiter: createRateLimiter({ limit: 1000, windowMs: 60_000 }),

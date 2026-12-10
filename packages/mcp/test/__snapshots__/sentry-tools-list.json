@@ -1,0 +1,610 @@
+{
+  "tools": [
+    {
+      "name": "sentry_get_issue",
+      "title": "Get a Sentry issue",
+      "description": "Returns one Sentry issue of a connected project with its latest event: the stack trace (last 5 exceptions, innermost 50 frames, code context for in-app frames), tags, release and environment. Emails, IP addresses, cookies, auth headers and secrets are removed, and request bodies, user data and breadcrumbs are never fetched. Event text is under untrusted_content. Get the issue id from sentry_list_issues. The same detail is the resource at resourceUri.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "firstSeen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastSeen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "count": {
+            "type": "number"
+          },
+          "userCount": {
+            "type": "number"
+          },
+          "eventId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "eventDate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "redactions": {
+            "type": "number"
+          },
+          "resourceUri": {
+            "type": "string"
+          },
+          "untrusted_content": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "culprit": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "shortId": {
+                "type": "string"
+              },
+              "firstRelease": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "release": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "environment": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "message": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "exceptions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "frames": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "filename": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "function": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "module": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "lineNo": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "colNo": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "inApp": {
+                            "type": "boolean"
+                          },
+                          "context": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "filename",
+                          "function",
+                          "module",
+                          "lineNo",
+                          "colNo",
+                          "inApp",
+                          "context"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "framesOmitted": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "value",
+                    "frames",
+                    "framesOmitted"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "exceptionsOmitted": {
+                "type": "number"
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "tagsOmitted": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "title",
+              "culprit",
+              "shortId",
+              "firstRelease",
+              "release",
+              "environment",
+              "message",
+              "exceptions",
+              "exceptionsOmitted",
+              "tags",
+              "tagsOmitted"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "level",
+          "status",
+          "firstSeen",
+          "lastSeen",
+          "count",
+          "userCount",
+          "eventId",
+          "eventDate",
+          "platform",
+          "redactions",
+          "resourceUri",
+          "untrusted_content"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "sentry_list_issues",
+      "title": "List Sentry issues",
+      "description": "Lists issues of one connected Sentry project (slug or numeric id from sentry_list_projects), at most 25 per page. Optional filters: environment; release, which returns the issues first seen in that release (the release is usually the git commit SHA of a deployment); firstSeenWithinHours, issues first seen in the last N hours. Titles and culprits are under untrusted_content, with personal data removed. Pass nextCursor back as cursor for the next page.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "release": {
+            "type": "string"
+          },
+          "firstSeenWithinHours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2160
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 25
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "level": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "firstSeen": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "lastSeen": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "count": {
+                  "type": "number"
+                },
+                "userCount": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "level",
+                "status",
+                "firstSeen",
+                "lastSeen",
+                "count",
+                "userCount"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "redactions": {
+            "type": "number"
+          },
+          "untrusted_content": {
+            "type": "object",
+            "properties": {
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "shortId": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "culprit": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "shortId",
+                    "title",
+                    "culprit"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "issues"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "project",
+          "items",
+          "nextCursor",
+          "redactions",
+          "untrusted_content"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "sentry_list_projects",
+      "title": "List connected Sentry projects",
+      "description": "Lists the Sentry projects connected to the hub for this org: numeric project id and slug. Call it first to find the project to pass to sentry_list_issues. It shows only connected projects, not every project on Sentry. Up to 50 per page; pass nextCursor back as cursor for the next page.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "projectId": {
+                  "type": "string"
+                },
+                "slug": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "projectId",
+                "slug"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    }
+  ],
+  "resourceTemplates": [
+    {
+      "name": "sentry_issue",
+      "title": "Sentry issue",
+      "uriTemplate": "sentry://issues/{id}",
+      "description": "One issue of a connected Sentry project with its latest event, as JSON: the same detail sentry_get_issue returns. Event text is under untrusted_content, with personal data and secrets removed.",
+      "mimeType": "application/json"
+    }
+  ]
+}

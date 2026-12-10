@@ -1,5 +1,5 @@
 // The server's entry point: checks the environment and builds the shared dependencies once, then serves the hub over
-// HTTP (Fastify: /mcp and the dev-only GitHub install and Vercel connect routes) by default, or over stdin/stdout with --stdio for a local client.
+// HTTP (Fastify: /mcp and the dev-only GitHub install, Vercel and Sentry connect routes) by default, or over stdin/stdout with --stdio for a local client.
 
 import { createPrisma, warmUp } from "@hub/db";
 import type { LogError } from "@hub/mcp";
@@ -39,7 +39,7 @@ const prisma = createPrisma(env.DATABASE_URL);
 // Open one pooled connection now, so a client's first request doesn't pay for it (Claude Code gives it 5 s).
 // Not awaited: the server starts either way, and a failure logs only the driver's error code.
 void warmUp(prisma, (code) => logger.warn({ code }, "database warm-up failed"));
-const { githubInstall, vercelConnect, ...deps } = buildHubDeps(env, prisma);
+const { githubInstall, vercelConnect, sentryConnect, ...deps } = buildHubDeps(env, prisma);
 
 if (stdio && env.DEV_AUTH !== undefined) {
   const logError: LogError = (error, details) => {
@@ -89,6 +89,8 @@ if (stdio && env.DEV_AUTH !== undefined) {
     ...(githubInstall === undefined ? {} : { githubInstall }),
     // POST /vercel/connect exists only with dev auth.
     ...(vercelConnect === undefined ? {} : { vercelConnect }),
+    // POST /sentry/connect exists only with dev auth.
+    ...(sentryConnect === undefined ? {} : { sentryConnect }),
     onClose: () => prisma.$disconnect(),
   });
 

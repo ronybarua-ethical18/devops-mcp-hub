@@ -4,10 +4,12 @@
 import type { ToolContext } from "../context.js";
 import type { HubResourceTemplate } from "../resource.js";
 import { commitResource } from "./commit.js";
+import { sentryIssueResource } from "./sentry.js";
 import { vercelBuildLogResource, vercelDeploymentResource } from "./vercel.js";
 
 export const hubResources: readonly HubResourceTemplate<ToolContext>[] = [
   commitResource,
   vercelDeploymentResource,
   vercelBuildLogResource,
+  sentryIssueResource,
 ];

@@ -4,7 +4,7 @@
 
 import type { AddressInfo } from "node:net";
 import { createRateLimiter } from "@hub/core";
-import { createVercelClient } from "@hub/integrations";
+import { createSentryClient, createVercelClient } from "@hub/integrations";
 import { checkDefinitions, hubResources, hubTools } from "@hub/mcp";
 import {
   Client,
@@ -26,6 +26,7 @@ import {
   TOKEN,
   vercelServer,
 } from "./support/vercel.js";
+import { SENTRY_DE, SENTRY_US } from "./support/sentry.js";
 
 // Taken before msw patches fetch: the MCP client talks to the local hub directly, only Vercel calls are faked.
 const realFetch = globalThis.fetch;
@@ -107,6 +108,7 @@ function contextFor(repos: ReturnType<typeof fakeVercelRepos>) {
     reposFor: () => repos,
     github: undefined,
     vercel: createVercelClient({ baseUrl: API }),
+    sentry: createSentryClient({ baseUrls: { us: SENTRY_US, de: SENTRY_DE } }),
   });
 }
 

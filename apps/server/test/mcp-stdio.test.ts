@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Caller } from "../src/mcp/auth.js";
 import { unconfiguredGithub } from "../src/mcp/context.js";
 import { serveHubStdio } from "../src/mcp/stdio.js";
+import { unusedSentry } from "./support/sentry.js";
 import { unusedVercel } from "./support/vercel.js";
 
 const caller: Caller = { orgId: "11111111-1111-4111-8111-111111111111", userId: "user_1" };
@@ -26,7 +27,12 @@ function serve(providersFor: (c: Caller) => Promise<ReadonlySet<string>>) {
   const handle = serveHubStdio({
     definitions,
     caller,
-    contextFor: (c): ToolContext => ({ auth: c, github: unconfiguredGithub, vercel: unusedVercel }),
+    contextFor: (c): ToolContext => ({
+      auth: c,
+      github: unconfiguredGithub,
+      vercel: unusedVercel,
+      sentry: unusedSentry,
+    }),
     providersFor: lookup,
     limiter: createRateLimiter({ limit: 1000, windowMs: 60_000 }),
     logError,

@@ -8,6 +8,7 @@ import { hubResources } from "../src/resources/index.js";
 import type { ToolContext } from "../src/context.js";
 import { hubTools } from "../src/tools/index.js";
 import { fakeGithub, GITHUB, noLimit } from "./helpers/fake-github.js";
+import { fakeSentry } from "./helpers/fake-sentry.js";
 import { fakeVercel } from "./helpers/fake-vercel.js";
 
 // Count calls to zod's JSON Schema conversion, which is the costly part of the checks.
@@ -20,6 +21,7 @@ const context: ToolContext = {
   auth: { orgId: "org_1", userId: "user_1" },
   github: fakeGithub(),
   vercel: fakeVercel(),
+  sentry: fakeSentry(),
 };
 const options = (definitions: HubDefinitions<ToolContext>) => ({
   definitions,
@@ -54,6 +56,9 @@ describe("definition checks run once", () => {
       "github_list_pull_requests",
       "github_list_repos",
       "hub_whoami",
+      "sentry_get_issue",
+      "sentry_list_issues",
+      "sentry_list_projects",
       "vercel_get_build_log",
       "vercel_list_deployments",
       "vercel_list_projects",

@@ -75,6 +75,24 @@ The hub reads Vercel with a team token you give it once. Like the GitHub install
 
 4. Restart your MCP client (the tool list is fixed when it connects). It now sees three tools: `vercel_list_projects`, `vercel_list_deployments` and `vercel_get_build_log`, and two resources: `vercel://deployments/{id}` and `vercel://deployments/{id}/build-log`. Build logs come back redacted and shortened; the full redacted log is the second resource. Why, and what the redaction does not catch: `docs/adr/0008-vercel-adapter-and-log-redaction.md`.
 
+## Connect Sentry (development)
+
+The hub reads Sentry with an internal integration token you give it once. Like Vercel, this works only with dev auth, and the route stays dev-only until the #7 dashboard replaces it. Only Sentry's US and EU regions are accepted; self-hosted Sentry waits for the private-address guard (#10).
+
+1. Set up the dev environment as for Vercel above. `/sentry/connect` exists only when `DEV_AUTH` is set.
+2. In Sentry, create an internal integration (Settings → Custom Integrations) with read-only permissions: Project, Issue & Event and Organization set to Read (scopes `org:read`, `project:read`, `event:read`); leave Release at No Access, since its only other choice is Admin. Grant nothing with write or admin: the hub cannot see a token's permissions, so it cannot refuse a broader one (it only ever sends `GET`). Note your organization slug, its region (`us` or `de`, from the address you use: `us.sentry.io` or `de.sentry.io`) and the slugs of the projects to allow. Keep the token out of your shell history and out of any file you commit.
+3. Connect them. `projects` takes 1 to 50 project slugs:
+
+   ```bash
+   curl -X POST http://localhost:4000/sentry/connect \
+     -H 'content-type: application/json' \
+     -d '{"token":"<SENTRY_TOKEN>","region":"de","organization":"<ORG_SLUG>","projects":["<PROJECT_SLUG>"]}'
+   ```
+
+   The hub reads every project with the token first and saves nothing unless all are found. It answers `{"projects":1,"added":1,"removed":0}`, as for Vercel. The token is stored encrypted and never returned or logged.
+
+4. Restart your MCP client. It now sees `sentry_list_projects`, `sentry_list_issues` and `sentry_get_issue`, and the resource `sentry://issues/{id}`. Issues can be filtered by environment, by release (the hub assumes the release is the git commit SHA) and by how recently they were first seen. An issue's latest event comes back with a bounded stack trace and tags; emails, IP addresses, cookies, auth headers and secrets are removed, and request bodies, user data and breadcrumbs are never fetched. Why, and what the scrubbing does not catch: `docs/adr/0009-sentry-adapter-and-pii-scrubbing.md`.
+
 ## Sign in with Auth0 (development)
 
 With Auth0 set, `/mcp` accepts only Auth0 access tokens, and `DEV_AUTH` no longer applies to it. A client finds Auth0 from the hub's `401` and signs the user in there. Why Auth0, and what the checks showed: `docs/adr/0007-hosted-authorization-server.md`. The flow step by step: `docs/writeups/02-walking-the-mcp-oauth-flow.md`.
