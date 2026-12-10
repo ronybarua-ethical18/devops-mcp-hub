@@ -1,11 +1,13 @@
 // Wire tests for createHubServer: a real SDK client talks to the registry in-process.
 // They pin the tools/list order and cache hint, the two-line results, per-provider visibility, and that errors never leak internals.
 
-import { GithubReadError, HINTS } from "@hub/core";
+import { type CallContext, GithubReadError, HINTS } from "@hub/core";
+import type { ServerContext } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod/v4";
 import { INTERNAL_ERROR_TEXT } from "../src/errors.js";
 import {
+  callContextFrom,
   checkDefinitions,
   createHubServer,
   HUB_PROVIDER,
@@ -380,6 +382,87 @@ describe("checkDefinitions", () => {
       run: async () => ({ items: [], stats: null, untrusted_content: { titles: [] } }),
     });
     expect(make([nestedTool])).not.toThrow();
+  });
+});
+
+describe("call context", () => {
+  it("run and read get the request's abort signal and a progress function", async () => {
+    const calls: CallContext[] = [];
+    // Aborted while the handler runs? The SDK may abort the signal once the request is done, so record it then.
+    const abortedDuring: boolean[] = [];
+    const tool = fakeTool("github_a", async () => ({ repo: "acme/api", count: 1 }));
+    const seen: HubTool<Ctx> = {
+      ...tool,
+      run: async (input, ctx, call) => {
+        calls.push(call);
+        abortedDuring.push(call.signal.aborted);
+        return tool.run(input, ctx, call);
+      },
+    };
+    const resource: HubResourceTemplate<Ctx> = {
+      name: "github_thing",
+      title: "Fake",
+      description: "A fake resource.",
+      uriTemplate: "github://{owner}/{repo}/things/{id}",
+      outputSchema: z.object({ id: z.string() }),
+      read: async (_vars, _ctx, call) => {
+        calls.push(call);
+        abortedDuring.push(call.signal.aborted);
+        return { id: "1" };
+      },
+    };
+    const { client } = await serve([seen], vi.fn(), { resources: [resource] });
+    await client.callTool({ name: "github_a", arguments: {} });
+    await client.readResource({ uri: "github://acme/api/things/1" });
+    expect(calls).toHaveLength(2);
+    expect(abortedDuring).toEqual([false, false]);
+    for (const call of calls) {
+      expect(call.signal).toBeInstanceOf(AbortSignal);
+      expect(typeof call.progress).toBe("function");
+    }
+  });
+
+  const fakeServerContext = (
+    meta: Record<string, unknown> | undefined,
+    notify: (n: unknown) => Promise<void>,
+  ) =>
+    ({
+      mcpReq: { signal: new AbortController().signal, _meta: meta, notify },
+    }) as unknown as ServerContext;
+
+  it("progress sends the token exactly as received, and nothing without a token", () => {
+    const notify = vi.fn(async () => {});
+    callContextFrom(fakeServerContext({ progressToken: 7 }, notify), "github_a", vi.fn()).progress(
+      3,
+    );
+    expect(notify).toHaveBeenCalledWith({
+      method: "notifications/progress",
+      params: { progressToken: 7, progress: 3 },
+    });
+    notify.mockClear();
+    callContextFrom(fakeServerContext(undefined, notify), "github_a", vi.fn()).progress(3, 9, "x");
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("a failing progress notification never fails the call and is logged", async () => {
+    const logError = vi.fn();
+    const rejecting = callContextFrom(
+      fakeServerContext({ progressToken: "t" }, async () => Promise.reject(new Error("closed"))),
+      "github_a",
+      logError,
+    );
+    expect(() => rejecting.progress(1)).not.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const throwing = callContextFrom(
+      fakeServerContext({ progressToken: "t" }, () => {
+        throw new Error("sync");
+      }),
+      "github_a",
+      logError,
+    );
+    expect(() => throwing.progress(1)).not.toThrow();
+    expect(logError).toHaveBeenCalledTimes(2);
+    expect(logError).toHaveBeenCalledWith(expect.any(Error), { tool: "github_a" });
   });
 });
 

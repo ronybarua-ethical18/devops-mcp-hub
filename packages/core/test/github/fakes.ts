@@ -16,6 +16,7 @@ export function connection(overrides: Partial<RepoConnection> = {}): RepoConnect
     connectionId: "c1",
     projectId: "p1",
     externalRef: "acme/api",
+    projectName: "acme/api",
     integration: github,
     ...overrides,
   };

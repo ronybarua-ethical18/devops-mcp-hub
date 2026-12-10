@@ -5,6 +5,7 @@ export { defineTool } from "./tool.js";
 export type { AnyObjectSchema, HubTool, HubToolAnnotations, HubToolDefinition } from "./tool.js";
 export { STRUCTURED_NOTICE, toToolResult, UNTRUSTED_NOTICE, withoutUntrusted } from "./result.js";
 export {
+  CANCELLED_TEXT,
   errorText,
   HUB_ERROR_CODES,
   INTERNAL_ERROR_TEXT,
@@ -15,6 +16,7 @@ export {
 } from "./errors.js";
 export type { LogError } from "./errors.js";
 export {
+  callContextFrom,
   checkDefinitions,
   createHubServer,
   HUB_PROVIDER,
@@ -24,7 +26,9 @@ export {
   TOOLS_LIST_CACHE_HINT,
 } from "./registry.js";
 export type { HubResourceTemplate } from "./resource.js";
-export { commitResource, hubResources } from "./resources/commit.js";
+export { commitResource } from "./resources/commit.js";
+export { vercelBuildLogResource, vercelDeploymentResource } from "./resources/vercel.js";
+export { hubResources } from "./resources/index.js";
 export type { HubDefinitions, HubServerOptions } from "./registry.js";
 export type { ToolContext } from "./context.js";
 export { hubTools } from "./tools/index.js";

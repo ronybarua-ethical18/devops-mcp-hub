@@ -21,7 +21,7 @@ import { API, APP_ID, makeKeys, server, tokenEndpoint } from "./msw.js";
 const keys = makeKeys();
 const acme = { owner: "acme", repo: "api" };
 
-beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 

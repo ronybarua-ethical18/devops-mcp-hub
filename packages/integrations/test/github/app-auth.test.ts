@@ -11,7 +11,7 @@ import { API, APP_ID, makeKeys, server, tokenEndpoint } from "./msw.js";
 const keys = makeKeys();
 const MINUTE = 60_000;
 
-beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 

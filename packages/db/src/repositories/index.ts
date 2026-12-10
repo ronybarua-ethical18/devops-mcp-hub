@@ -8,6 +8,7 @@ import { createAuditRepo, type AuditRepo } from "./audit.js";
 import { createConnectionsRepo, type ConnectionsRepo } from "./connections.js";
 import { createCredentialsRepo, type CredentialsRepo } from "./credentials.js";
 import { createGithubInstallsRepo, type GithubInstallsRepo } from "./github-installs.js";
+import { createVercelConnectsRepo, type VercelConnectsRepo } from "./vercel-connects.js";
 import { createIntegrationsRepo, type IntegrationsRepo } from "./integrations.js";
 
 export interface RepoDeps {
@@ -20,6 +21,7 @@ export interface OrgRepositories {
   integrations: IntegrationsRepo;
   connections: ConnectionsRepo;
   githubInstalls: GithubInstallsRepo;
+  vercelConnects: VercelConnectsRepo;
 }
 
 /** The only way application code reaches tenant data: every query is forced into `orgId`. */
@@ -33,5 +35,6 @@ export function forOrg(prisma: PrismaClient, orgId: string, deps: RepoDeps): Org
     integrations,
     connections: createConnectionsRepo(db, integrations),
     githubInstalls: createGithubInstallsRepo(db, orgId),
+    vercelConnects: createVercelConnectsRepo(db, orgId, deps.master),
   };
 }

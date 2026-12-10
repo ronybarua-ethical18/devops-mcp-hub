@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import * as z from "zod/v4";
 import { portableJsonSchema, withPortableJsonSchema } from "../src/portable-schema.js";
-import { hubResources } from "../src/resources/commit.js";
+import { hubResources } from "../src/resources/index.js";
 import { hubTools } from "../src/tools/index.js";
 import { fakeGithub, serveTools } from "./helpers/fake-github.js";
 

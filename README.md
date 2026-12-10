@@ -1,5 +1,5 @@
 <!-- The front page of the repo: what the hub is, how the code is laid out, how to run it (over stdio, connecting
-     GitHub and signing in with Auth0 in development) and how work is branched.
+     GitHub and Vercel and signing in with Auth0 in development) and how work is branched.
      Start here; the roadmap gates at the bottom say what each phase must prove. -->
 
 # DevOps MCP Hub
@@ -42,7 +42,7 @@ pnpm --silent --filter @hub/server stdio
 
 **Keep the hub's secrets out of the client's config.** The client starts this process, so whatever launches it has to pass `HUB_MASTER_KEY`, `DATABASE_URL` and, for GitHub, `GITHUB_APP_PRIVATE_KEY`. Don't put them in an MCP config file the agent can read (for example a project `.mcp.json`, or `claude mcp add -e`): the model would then see the credentials the hub exists to keep from it. Point the client at a small launcher script outside the repo that loads them from your shell or a secret manager, then runs the command above.
 
-Without `--silent`, pnpm prints a banner to stdout and the client's handshake fails. Logs go to stderr. The tool list is fixed when the client connects: restart the client after connecting a provider.
+Without `--silent`, pnpm prints a banner to stdout and the client's handshake fails. Logs go to stderr. Over stdio the tool list is looked up once, when the client connects, and this process does not hear about providers connected through the HTTP server: restart the client after connecting a provider. Over HTTP (`/mcp`) the server sends `notifications/tools/list_changed` (and `notifications/resources/list_changed`) on the org's open `subscriptions/listen` streams when a provider connects; a client that listens refreshes its list, and any other client sees the new tools on its next `tools/list` or after a restart.
 
 ## Connect GitHub (development)
 
@@ -56,6 +56,24 @@ The hub reaches GitHub through a GitHub App that you create once. Connecting it 
 5. Open `http://localhost:4000/github/install` and pick the repositories on GitHub. You land back on the hub, and the page says how many repositories were connected. MCP clients of that org now see the GitHub tools.
 
 If the App is already installed (for example after a failed attempt), the hub link opens GitHub's settings page for that installation and does not come back to the hub. Uninstall the App there, then open the hub link again.
+
+## Connect Vercel (development)
+
+The hub reads Vercel with a team token you give it once. Like the GitHub install, this works only with dev auth (even when Auth0 is set), and the route stays dev-only until the #7 dashboard replaces it. No server setting is needed for Vercel itself.
+
+1. Set up the dev environment as in steps 2 to 4 above: `NODE_ENV=development`, `DEV_AUTH_ORG_ID` and `DEV_AUTH_USER_ID`, a development `DATABASE_URL`, the dev org row, and the server running. `/vercel/connect` exists only when `DEV_AUTH` is set.
+2. In Vercel, create an access token scoped to one team and note the team id (`team_...`) and the ids (`prj_...`) or names of the projects to allow. Keep the token out of your shell history and out of any file you commit.
+3. Connect them. `teamId` is optional (leave it out for a personal account); `projects` takes 1 to 50 ids or names:
+
+   ```bash
+   curl -X POST http://localhost:4000/vercel/connect \
+     -H 'content-type: application/json' \
+     -d '{"token":"<VERCEL_TOKEN>","teamId":"<TEAM_ID>","projects":["<PROJECT_ID_OR_NAME>"]}'
+   ```
+
+   The hub checks every project with the token first and saves nothing unless all are found. It answers `{"projects":1,"added":1,"removed":0}`: the projects now connected, those added, and those dropped because they are no longer in the list. Run it again with a new list to change the allowlist, or with a new token to replace the old one. The token is stored encrypted and never returned or logged.
+
+4. Restart your MCP client (the tool list is fixed when it connects). It now sees three tools: `vercel_list_projects`, `vercel_list_deployments` and `vercel_get_build_log`, and two resources: `vercel://deployments/{id}` and `vercel://deployments/{id}/build-log`. Build logs come back redacted and shortened; the full redacted log is the second resource. Why, and what the redaction does not catch: `docs/adr/0008-vercel-adapter-and-log-redaction.md`.
 
 ## Sign in with Auth0 (development)
 

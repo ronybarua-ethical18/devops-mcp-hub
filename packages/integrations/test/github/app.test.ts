@@ -10,7 +10,7 @@ import { API, APP_ID, makeKeys, server } from "./msw.js";
 
 const keys = makeKeys();
 
-beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 

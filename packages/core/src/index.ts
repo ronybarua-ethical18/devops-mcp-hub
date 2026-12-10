@@ -4,6 +4,9 @@
 export const HUB_NAME = "devops-mcp-hub";
 
 export * from "./github/index.js";
+export * from "./vercel/index.js";
+export { HubReadError } from "./read-error.js";
+export type { CallContext } from "./read-error.js";
 export { listConnectedProviders } from "./providers.js";
 export { createRateLimiter } from "./rate-limit.js";
 export type {
@@ -12,3 +15,5 @@ export type {
   RateLimiter,
   RateLimitOptions,
 } from "./rate-limit.js";
+export { redactSecrets } from "./redact/index.js";
+export type { Redaction } from "./redact/index.js";

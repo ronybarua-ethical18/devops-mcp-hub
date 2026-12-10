@@ -1,8 +1,9 @@
 // Builds the hub's MCP server from tool and resource definitions checked once at startup, listed in name order,
 // keeping only hub_* and the definitions of providers the caller's org may see.
 // The wrappers keep every reply safe: a per-tool, per-org rate limit, output re-checked against its schema, and errors that never leak internals.
+// Each call and read gets a CallContext from the SDK's request context: its abort signal and progress notifications.
 
-import { HUB_NAME, type RateLimiter } from "@hub/core";
+import { HUB_NAME, type CallContext, type RateLimiter } from "@hub/core";
 import {
   McpServer,
   ProtocolError,
@@ -10,6 +11,7 @@ import {
   ResourceTemplate,
   type CallToolResult,
   type ReadResourceResult,
+  type ServerContext,
   type Variables,
 } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
@@ -120,7 +122,15 @@ export function createHubServer<Ctx>(options: HubServerOptions<Ctx>): McpServer 
         annotations: tool.annotations,
       },
       // The SDK has already validated input against inputSchema; a bad input never gets here.
-      (input: Record<string, unknown>) => runTool(tool, input, context, logError, rateLimit),
+      (input: Record<string, unknown>, ctx: ServerContext) =>
+        runTool(
+          tool,
+          input,
+          context,
+          callContextFrom(ctx, tool.name, logError),
+          logError,
+          rateLimit,
+        ),
     );
   }
   for (const resource of definitions.resources.filter((r) => visible(r.name))) {
@@ -128,13 +138,51 @@ export function createHubServer<Ctx>(options: HubServerOptions<Ctx>): McpServer 
       resource.name,
       new ResourceTemplate(resource.uriTemplate, { list: undefined }),
       { title: resource.title, description: resource.description, mimeType: "application/json" },
-      (uri, variables) => readResource(resource, uri, variables, context, logError, rateLimit),
+      (uri, variables, ctx) =>
+        readResource(
+          resource,
+          uri,
+          variables,
+          context,
+          callContextFrom(ctx, resource.name, logError),
+          logError,
+          rateLimit,
+        ),
     );
   }
   return server;
 }
 
 type RateLimit = HubServerOptions<unknown>["rateLimit"];
+
+/**
+ * The CallContext for one tool call or resource read. progress sends notifications/progress only when the request
+ * carried a progressToken, with the token exactly as received. A failed send is logged, never thrown: progress is a
+ * courtesy, so it must not fail the call (or reach the model through the SDK).
+ */
+export function callContextFrom(ctx: ServerContext, name: string, logError: LogError): CallContext {
+  const token = ctx.mcpReq._meta?.progressToken;
+  const safeLog = neverThrows(logError);
+  return {
+    signal: ctx.mcpReq.signal,
+    progress: (done, total, message) => {
+      if (token === undefined) return;
+      const params = {
+        progressToken: token,
+        progress: done,
+        ...(total === undefined ? {} : { total }),
+        ...(message === undefined ? {} : { message }),
+      };
+      try {
+        ctx.mcpReq
+          .notify({ method: "notifications/progress", params })
+          .catch((error: unknown) => safeLog(error, { tool: name }));
+      } catch (error) {
+        safeLog(error, { tool: name });
+      }
+    },
+  };
+}
 
 /** Seconds to wait, or null when the call may go ahead. A limiter that throws is a hub bug and propagates. */
 async function waitFor(rateLimit: RateLimit, name: string): Promise<number | null> {
@@ -152,6 +200,7 @@ async function runTool<Ctx>(
   tool: HubTool<Ctx>,
   input: Record<string, unknown>,
   context: Ctx,
+  call: CallContext,
   logError: LogError,
   rateLimit: RateLimit,
 ): Promise<CallToolResult> {
@@ -160,7 +209,7 @@ async function runTool<Ctx>(
     if (wait !== null) {
       return { content: [{ type: "text", text: rateLimitedText(wait) }], isError: true };
     }
-    const output = await tool.run(input, context);
+    const output = await tool.run(input, context, call);
     const parsed = tool.outputSchema.safeParse(output);
     if (!parsed.success) {
       // A hub bug: log the details, show fixed text instead of the SDK's validation message.
@@ -168,7 +217,8 @@ async function runTool<Ctx>(
       return { content: [{ type: "text", text: INTERNAL_ERROR_TEXT }], isError: true };
     }
     // The parsed value: keys the schema does not declare are stripped, so they never reach the client.
-    return toToolResult(tool.summarize(withoutUntrusted(parsed.data)), parsed.data);
+    const trusted = withoutUntrusted(parsed.data);
+    return toToolResult(tool.summarize(trusted), parsed.data, tool.links?.(trusted));
   } catch (error) {
     return toErrorResult(error, tool.name, logError);
   }
@@ -183,6 +233,7 @@ async function readResource<Ctx>(
   uri: URL,
   variables: Variables,
   context: Ctx,
+  call: CallContext,
   logError: LogError,
   rateLimit: RateLimit,
 ): Promise<ReadResourceResult> {
@@ -209,7 +260,7 @@ async function readResource<Ctx>(
   }
   let output: unknown;
   try {
-    output = await resource.read(single, context);
+    output = await resource.read(single, context, call);
   } catch (error) {
     throw toResourceError(error, uri.href, resource.name, logError);
   }

@@ -4,10 +4,11 @@
 import { describe, expect, it, vi } from "vitest";
 import * as z from "zod/v4";
 import { checkDefinitions, createHubServer, type HubDefinitions } from "../src/registry.js";
-import { hubResources } from "../src/resources/commit.js";
+import { hubResources } from "../src/resources/index.js";
 import type { ToolContext } from "../src/context.js";
 import { hubTools } from "../src/tools/index.js";
 import { fakeGithub, GITHUB, noLimit } from "./helpers/fake-github.js";
+import { fakeVercel } from "./helpers/fake-vercel.js";
 
 // Count calls to zod's JSON Schema conversion, which is the costly part of the checks.
 vi.mock("zod/v4", async (importOriginal) => {
@@ -15,7 +16,11 @@ vi.mock("zod/v4", async (importOriginal) => {
   return { ...actual, toJSONSchema: vi.fn(actual.toJSONSchema) };
 });
 
-const context: ToolContext = { auth: { orgId: "org_1", userId: "user_1" }, github: fakeGithub() };
+const context: ToolContext = {
+  auth: { orgId: "org_1", userId: "user_1" },
+  github: fakeGithub(),
+  vercel: fakeVercel(),
+};
 const options = (definitions: HubDefinitions<ToolContext>) => ({
   definitions,
   context,
@@ -49,6 +54,9 @@ describe("definition checks run once", () => {
       "github_list_pull_requests",
       "github_list_repos",
       "hub_whoami",
+      "vercel_get_build_log",
+      "vercel_list_deployments",
+      "vercel_list_projects",
     ]);
     expect(Object.isFrozen(definitions)).toBe(true);
     expect(Object.isFrozen(definitions.tools)).toBe(true);

@@ -29,6 +29,8 @@ Add `HUB_ERROR_CODES` in `packages/mcp/src/errors.ts`:
 | -32090 | `adminActionRequired` | `not_connected`, `no_installation`, `forbidden`, `unauthorized` | none                               |
 | -32091 | `rateLimited`         | The hub's per-tool, per-org limit, or GitHub's `rate_limited`   | `{ retryAfterSeconds }` when known |
 
+- **Vercel (added in Phase 5, ADR 0008):** the same table covers the Vercel kinds. `not_connected`, `forbidden` and `unauthorized` (Vercel refused the hub's token) are -32090; `rate_limited` is -32091 with `retryAfterSeconds` when Vercel sent `Retry-After`; `project_not_allowed` and `not_found` are the SDK's resource-not-found error, so a project or deployment of another org looks like a missing one; `invalid_input` is -32602; `timeout` and `upstream` are -32603.
+- **`cancelled`** (a call or read the client cancelled) is -32603 with a fixed text, for GitHub and Vercel alike: JSON-RPC has no cancelled code, and the client that cancelled usually never reads the reply. No new code was added.
 - `timeout`, `upstream` and unknown errors stay -32603.
 - `invalid_input` stays -32602, and not-found and `repo_not_allowed` stay the SDK's not-found error, so another org's repo still looks the same as a missing one (threat 5).
 - The `message` stays the hub's fixed text and hint. The code changes; the text does not.

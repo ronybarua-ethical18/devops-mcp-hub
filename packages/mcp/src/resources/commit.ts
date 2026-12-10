@@ -16,5 +16,3 @@ export const commitResource: HubResourceTemplate<ToolContext> = {
   read: async ({ owner = "", repo = "", sha = "" }, ctx) =>
     ctx.github.getCommit({ repo: `${owner}/${repo}`, sha }),
 };
-
-export const hubResources: readonly HubResourceTemplate<ToolContext>[] = [commitResource];
