@@ -1,3 +1,5 @@
+// Activity screen table of tool calls with filters; selecting a row shows that call's trace.
+// Machine data (tool names, trace IDs) is set in mono; blocked results are coral text without glow.
 "use client";
 
 import { useMemo, useState } from "react";
@@ -68,13 +70,17 @@ export function ActivityTable({ calls, selectedTraceId }: { calls: ToolCall[]; s
         </div>
       </div>
 
-      <section aria-label="Tool calls" className="rounded-[10px] border border-line bg-surface px-2 pt-2 pb-1">
+      <section aria-label="Tool calls" className="glass rounded-[14px] px-2 pt-2 pb-1">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[700px] border-collapse text-sm">
+          <table className="w-full min-w-[780px] border-collapse text-sm">
             <thead>
               <tr>
-                {["Time", "Client", "Tool", "Target", "Result", "Trace"].map((h) => (
-                  <th key={h} scope="col" className="border-b border-line px-3 py-2.5 text-left font-medium text-muted">
+                {["Time", "Client", "Tool", "Target", "Result", "Size", "Trace"].map((h) => (
+                  <th
+                    key={h}
+                    scope="col"
+                    className={`border-b border-line px-3 py-2.5 font-medium text-muted ${h === "Size" ? "text-right" : "text-left"}`}
+                  >
                     {h}
                   </th>
                 ))}
@@ -93,12 +99,13 @@ export function ActivityTable({ calls, selectedTraceId }: { calls: ToolCall[]; s
                   <td className="px-3 py-3 whitespace-nowrap">
                     {c.tone === "neutral" ? c.result : <Badge tone={c.tone}>{c.result}</Badge>}
                   </td>
+                  <td className="px-3 py-3 text-right font-mono text-[13px] whitespace-nowrap text-muted">{c.size}</td>
                   <td className="px-3 py-3 font-mono text-[13px]">{c.traceId}</td>
                 </tr>
               ))}
               {visible.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-3 py-8 text-center text-muted">
+                  <td colSpan={7} className="px-3 py-8 text-center text-muted">
                     No tool calls match these filters. Clear a filter to see more.
                   </td>
                 </tr>

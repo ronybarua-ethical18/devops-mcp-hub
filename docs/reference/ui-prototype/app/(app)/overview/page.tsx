@@ -1,3 +1,5 @@
+// Overview screen: latest deploy, errors since it, connection health, pending approvals and recent questions.
+// Only the errors card (while there are new issues) and the approvals banner glow at rest.
 import Link from "next/link";
 import { Badge } from "@/components/badge";
 import { ButtonLink } from "@/components/buttons";
@@ -23,7 +25,7 @@ export default function OverviewPage() {
       {pendingApprovals.length > 0 && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-wait-border bg-wait-bg px-[18px] py-3.5"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-wait-border bg-wait-bg px-[18px] py-3.5 shadow-glow-wait"
         >
           <p className="text-wait-ink">
             <strong>{pendingApprovals.length} actions are waiting for your approval.</strong> One is a GitHub issue
@@ -31,7 +33,7 @@ export default function OverviewPage() {
           </p>
           <Link
             href="/approvals"
-            className="inline-flex min-h-11 items-center rounded-lg border border-wait bg-surface px-4 font-medium text-wait no-underline hover:text-wait"
+            className="inline-flex min-h-11 items-center rounded-full border border-wait bg-transparent px-5 font-semibold text-wait no-underline hover:bg-wait-bg hover:text-wait"
           >
             Review approvals
           </Link>
@@ -39,14 +41,14 @@ export default function OverviewPage() {
       )}
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-4">
-        <section className="flex flex-col gap-2.5 rounded-[10px] border border-line bg-surface p-5">
-          <h2 className="text-[15px] font-semibold">Latest deploy</h2>
+        <section className="glass flex flex-col gap-2.5 rounded-[14px] p-5">
+          <h2 className="font-display text-[17px] font-semibold">Latest deploy</h2>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-base font-medium">{latestDeploy.id}</span>
+            <span className="font-mono text-base font-medium break-all">{latestDeploy.id}</span>
             <Badge>{latestDeploy.status}</Badge>
           </div>
           <p className="text-sm text-ink-soft">
-            Commit <span className="font-mono">{latestDeploy.commitSha}</span>, &quot;{latestDeploy.commitMessage}&quot;.
+            Commit <span className="font-mono break-all">{latestDeploy.commitSha}</span>, &quot;{latestDeploy.commitMessage}&quot;.
             Went live {latestDeploy.liveSince}.
           </p>
           <Link href="/assistant" className="mt-auto self-start py-2.5 text-sm font-medium">
@@ -54,10 +56,14 @@ export default function OverviewPage() {
           </Link>
         </section>
 
-        <section className="flex flex-col gap-2.5 rounded-[10px] border border-line bg-surface p-5">
-          <h2 className="text-[15px] font-semibold">Errors since this deploy</h2>
+        <section
+          className={`glass flex flex-col gap-2.5 rounded-[14px] p-5 ${
+            sentrySummary.newIssues > 0 ? "border-block-border shadow-glow-block" : ""
+          }`}
+        >
+          <h2 className="font-display text-[17px] font-semibold">Errors since this deploy</h2>
           <p className="flex items-baseline gap-2">
-            <span className="text-[34px] leading-none font-semibold text-block">{sentrySummary.newIssues}</span>
+            <span className="font-display text-[44px] leading-none font-bold text-block">{sentrySummary.newIssues}</span>
             <span>new issues in Sentry</span>
           </p>
           <p className="text-sm text-ink-soft">
@@ -70,14 +76,14 @@ export default function OverviewPage() {
           </a>
         </section>
 
-        <section className="flex flex-col gap-2.5 rounded-[10px] border border-line bg-surface p-5">
-          <h2 className="text-[15px] font-semibold">Connections</h2>
+        <section className="glass flex flex-col gap-2.5 rounded-[14px] p-5">
+          <h2 className="font-display text-[17px] font-semibold">Connections</h2>
           <ul className="flex flex-col gap-1.5 text-sm">
             {connections.map((c) => (
               <li key={c.provider} className="flex justify-between gap-2">
                 <span>{c.provider}</span>
-                <span className={c.connected ? "text-muted" : "font-medium text-block"}>
-                  {c.connected ? "Connected" : "Needs attention"}
+                <span className={c.connected && !c.lastError ? "text-muted" : "font-medium text-block"}>
+                  {c.connected && !c.lastError ? "Connected" : "Needs attention"}
                 </span>
               </li>
             ))}
@@ -111,7 +117,7 @@ export default function OverviewPage() {
               {investigations.map((inv) => (
                 <tr key={inv.traceId} className="border-b border-line-soft last:border-b-0">
                   <td className="px-3 py-3.5">
-                    <Link href="/activity" className="font-medium text-ink hover:text-accent">
+                    <Link href="/activity" className="font-medium text-ink hover:text-accent-text">
                       {inv.question}
                     </Link>
                   </td>

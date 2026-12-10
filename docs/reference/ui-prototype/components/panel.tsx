@@ -1,3 +1,5 @@
+// Glass panel with an optional title row, and the page header (big display title, description, action)
+// used at the top of every app screen.
 import type { ReactNode } from "react";
 
 export function Panel({
@@ -13,11 +15,11 @@ export function Panel({
 }) {
   return (
     <section
-      className={`flex flex-col gap-3 rounded-[10px] border border-line bg-surface p-5 ${className}`}
+      className={`glass flex flex-col gap-3 rounded-[14px] p-5 ${className}`}
     >
       {(title || action) && (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {title && <h2 className="text-[17px] font-semibold">{title}</h2>}
+          {title && <h2 className="font-display text-[18px] font-semibold">{title}</h2>}
           {action}
         </div>
       )}
@@ -38,7 +40,7 @@ export function PageHeader({
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-[28px] leading-tight font-semibold tracking-[-0.01em]">{title}</h1>
+        <h1 className="font-display text-[38px] leading-[1.05] font-bold tracking-[-0.02em]">{title}</h1>
         <p className="mt-1 text-muted">{description}</p>
       </div>
       {action}

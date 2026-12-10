@@ -1,3 +1,5 @@
+// Tool settings screen: which MCP tools each provider exposes, which need approval, and the hub's limits.
+// The dashed box lists what the hub never allows, whatever the settings say.
 import { Button } from "@/components/buttons";
 import { PageHeader, Panel } from "@/components/panel";
 import { ToolToggle } from "@/components/tool-toggle";
@@ -11,7 +13,7 @@ export default function ToolSettingsPage() {
         description={`Choose what the AI may do in ${project.name}. Changes apply to every connected AI client right away.`}
       />
 
-      <section className="rounded-[10px] border border-line bg-surface px-2 pt-2 pb-1">
+      <section className="glass rounded-[14px] px-2 pt-2 pb-1">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] border-collapse text-sm">
             <thead>
@@ -69,8 +71,8 @@ export default function ToolSettingsPage() {
         </div>
       </Panel>
 
-      <section className="flex flex-col gap-1.5 rounded-[10px] border border-dashed border-control px-5 py-[18px]">
-        <h2 className="text-base font-semibold">Never available</h2>
+      <section className="flex flex-col gap-1.5 rounded-[14px] border border-dashed border-control px-5 py-[18px]">
+        <h2 className="font-display text-[17px] font-semibold">Never available</h2>
         <p className="max-w-[70ch] text-sm text-ink-soft">
           Some actions have no tool at all, so no AI client can ask for them: deleting anything, writing to the
           database, and deploying to production.

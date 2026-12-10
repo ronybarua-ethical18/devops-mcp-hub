@@ -1,3 +1,5 @@
+// Demo data for every prototype screen (one production incident told end to end).
+// Plain constants, no fetching; Phase 7 replaces them with calls to the hub's API.
 /**
  * Mock data for the demo story used on every screen:
  * deploy dpl_7Hq2 (commit a1b2c3d) went live, then /api/orders started failing
@@ -60,7 +62,14 @@ export const connections: Connection[] = [
     summary: "Organization acme, project my-shop-web, US region",
     detail: "Read-only scopes:",
     scopes: "org:read, project:read, event:read, project:releases",
-    lastTest: "Last test 2 minutes ago: working",
+    lastTest: "Last test 4 minutes ago: failed",
+    lastError: {
+      message:
+        "Sentry rejected the token 4 minutes ago. Nothing was changed. Replace the token to reconnect.",
+      at: "4 minutes ago",
+      traceId: "tr_e81c02",
+    },
+    releaseRule: { kind: "prefix", prefix: "my-shop-web@" },
   },
   {
     provider: "PostgreSQL",
@@ -117,14 +126,14 @@ export const investigations: Investigation[] = [
 ];
 
 export const toolCalls: ToolCall[] = [
-  { time: "10:42:12", client: "Claude Desktop", tool: "github_prepare_issue", provider: "GitHub", target: "acme/my-shop", result: "Waiting for approval", tone: "waiting", traceId: "tr_5c19e2" },
-  { time: "10:42:08", client: "Claude Desktop", tool: "github_get_commit", provider: "GitHub", target: "acme/my-shop at a1b2c3d", result: "Done, 488 ms", tone: "neutral", traceId: "tr_5c19e2" },
-  { time: "10:42:07", client: "Claude Desktop", tool: "sentry_get_issue", provider: "Sentry", target: "MY-SHOP-WEB-3F", result: "Done, 540 ms, 1 flag", tone: "neutral", traceId: "tr_5c19e2" },
-  { time: "10:42:06", client: "Claude Desktop", tool: "sentry_list_issues", provider: "Sentry", target: "my-shop-web", result: "Done, 610 ms", tone: "neutral", traceId: "tr_5c19e2" },
-  { time: "10:42:05", client: "Claude Desktop", tool: "vercel_list_deployments", provider: "Vercel", target: "my-shop", result: "Done, 412 ms", tone: "neutral", traceId: "tr_5c19e2" },
-  { time: "10:31:40", client: "Claude Code", tool: "postgres_read_query", provider: "PostgreSQL", target: "my_shop", result: "Blocked: pg_sleep not allowed", tone: "blocked", traceId: "tr_91ab04" },
-  { time: "10:12:03", client: "MCP Inspector", tool: "hub_whoami", provider: "Hub", target: "my-shop", result: "Done, 35 ms", tone: "neutral", traceId: "tr_77d310" },
-  { time: "09:58:11", client: "Dashboard assistant", tool: "github_list_pull_requests", provider: "GitHub", target: "acme/my-shop", result: "Done, 702 ms", tone: "neutral", traceId: "tr_3e0b88" },
+  { time: "10:42:12", client: "Claude Desktop", tool: "github_prepare_issue", provider: "GitHub", target: "acme/my-shop", result: "Waiting for approval", tone: "waiting", traceId: "tr_5c19e2", size: "1.2 KB" },
+  { time: "10:42:08", client: "Claude Desktop", tool: "github_get_commit", provider: "GitHub", target: "acme/my-shop at a1b2c3d", result: "Done, 488 ms", tone: "neutral", traceId: "tr_5c19e2", size: "3.4 KB" },
+  { time: "10:42:07", client: "Claude Desktop", tool: "sentry_get_issue", provider: "Sentry", target: "MY-SHOP-WEB-3F", result: "Done, 540 ms, 1 flag", tone: "neutral", traceId: "tr_5c19e2", size: "6.8 KB" },
+  { time: "10:42:06", client: "Claude Desktop", tool: "sentry_list_issues", provider: "Sentry", target: "my-shop-web", result: "Done, 610 ms", tone: "neutral", traceId: "tr_5c19e2", size: "2.9 KB" },
+  { time: "10:42:05", client: "Claude Desktop", tool: "vercel_list_deployments", provider: "Vercel", target: "my-shop", result: "Done, 412 ms", tone: "neutral", traceId: "tr_5c19e2", size: "1.6 KB" },
+  { time: "10:31:40", client: "Claude Code", tool: "postgres_read_query", provider: "PostgreSQL", target: "my_shop", result: "Blocked: pg_sleep not allowed", tone: "blocked", traceId: "tr_91ab04", size: "—" },
+  { time: "10:12:03", client: "MCP Inspector", tool: "hub_whoami", provider: "Hub", target: "my-shop", result: "Done, 35 ms", tone: "neutral", traceId: "tr_77d310", size: "0.3 KB" },
+  { time: "09:58:11", client: "Dashboard assistant", tool: "github_list_pull_requests", provider: "GitHub", target: "acme/my-shop", result: "Done, 702 ms", tone: "neutral", traceId: "tr_3e0b88", size: "4.1 KB" },
 ];
 
 export const selectedTrace = {

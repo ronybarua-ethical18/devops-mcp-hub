@@ -1,3 +1,5 @@
+// One investigation drawn as a line of steps: big on the landing page, compact on Activity.
+// Green line and dots for finished steps; an amber dot and badge where a person must act.
 import type { TraceStep } from "@/lib/types";
 
 /**
@@ -21,13 +23,13 @@ export function TraceTimeline({
           {i < steps.length - 1 && (
             <span
               aria-hidden="true"
-              className={`absolute top-[18px] left-[6px] w-0.5 bg-accent ${story ? "-bottom-[22px]" : "-bottom-5"}`}
+              className={`absolute top-[18px] left-[6px] w-0.5 bg-accent-line ${story ? "-bottom-[22px]" : "-bottom-5"}`}
             />
           )}
           <span
             aria-hidden="true"
             className={`mt-1 size-3.5 flex-none rounded-full border-2 ${
-              step.waiting ? "border-wait bg-wait-bg" : "border-accent bg-surface"
+              step.waiting ? "border-wait bg-wait-bg" : "border-accent-line bg-surface"
             }`}
           />
           <div className="flex min-w-0 flex-col gap-0.5">

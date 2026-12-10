@@ -1,3 +1,7 @@
+// Shapes of the prototype's demo data, shared by every screen and by lib/mock-data.ts.
+// Phase 7 mirrors these in apps/web, so keep names close to what the hub's API returns.
+import type { ReleaseRule } from "./release-rule";
+
 export type Tone = "neutral" | "waiting" | "blocked";
 
 export type Provider = "GitHub" | "Vercel" | "Sentry" | "PostgreSQL" | "Hub";
@@ -17,6 +21,10 @@ export interface Connection {
   /** Shown in monospace after the detail, e.g. Sentry scopes */
   scopes?: string;
   lastTest: string;
+  /** Hub-written message for the last failed test; absent when the last test worked */
+  lastError?: { message: string; at: string; traceId: string };
+  /** Sentry only: how this project's releases are named, so the hub can find a commit's release */
+  releaseRule?: ReleaseRule;
 }
 
 export interface Investigation {
@@ -36,6 +44,8 @@ export interface ToolCall {
   result: string;
   tone: Tone;
   traceId: string;
+  /** Size of the result sent back to the AI, e.g. "6.8 KB"; "—" when nothing was returned */
+  size: string;
 }
 
 export interface TraceStep {
