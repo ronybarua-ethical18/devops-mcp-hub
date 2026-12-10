@@ -80,7 +80,7 @@ The hub reads Vercel with a team token you give it once. Like the GitHub install
 The hub reads Sentry with an internal integration token you give it once. Like Vercel, this works only with dev auth, and the route stays dev-only until the #7 dashboard replaces it. Only Sentry's US and EU regions are accepted; self-hosted Sentry waits for the private-address guard (#10).
 
 1. Set up the dev environment as for Vercel above. `/sentry/connect` exists only when `DEV_AUTH` is set.
-2. In Sentry, create an internal integration (Settings → Custom Integrations) with read-only permissions: `org:read`, `project:read`, `event:read` and `project:releases`. Grant nothing with write or admin: the hub cannot see a token's permissions, so it cannot refuse a broader one (it only ever sends `GET`). Note your organization slug, its region (`us` or `de`, from the address you use: `us.sentry.io` or `de.sentry.io`) and the slugs of the projects to allow. Keep the token out of your shell history and out of any file you commit.
+2. In Sentry, create an internal integration (Settings → Custom Integrations) with read-only permissions: Project, Issue & Event and Organization set to Read (scopes `org:read`, `project:read`, `event:read`); leave Release at No Access, since its only other choice is Admin. Grant nothing with write or admin: the hub cannot see a token's permissions, so it cannot refuse a broader one (it only ever sends `GET`). Note your organization slug, its region (`us` or `de`, from the address you use: `us.sentry.io` or `de.sentry.io`) and the slugs of the projects to allow. Keep the token out of your shell history and out of any file you commit.
 3. Connect them. `projects` takes 1 to 50 project slugs:
 
    ```bash

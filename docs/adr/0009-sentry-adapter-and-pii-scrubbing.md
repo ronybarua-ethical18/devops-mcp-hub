@@ -3,7 +3,7 @@
 
 # ADR 0009: Sentry adapter and PII scrubbing
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-10, after the by-hand run recorded in the plan's Results)
 - **Date:** 2026-12-10
 - **Issue:** #6 (Phase 6: Sentry adapter, issues by release and PII-scrubbed stack traces)
 
@@ -15,14 +15,14 @@ The release is the join key to Vercel and GitHub: the hub assumes the Sentry rel
 
 ## Checks (2026-12-10)
 
-**Source: the official Sentry docs (`https://docs.sentry.io/api/…` and `https://docs.sentry.io/concepts/search/…`, read 2026-12-10), not a live account.** The optional user `curl` (plan task 1, step 2) was skipped. Items the docs leave open are marked **unconfirmed** and are checked in the task 8 by-hand run.
+**Source: the official Sentry docs (`https://docs.sentry.io/api/…` and `https://docs.sentry.io/concepts/search/…`, read 2026-12-10), not a live account.** The optional user `curl` (plan task 1, step 2) was skipped. Items the docs leave open were marked **unconfirmed**; the task 8 by-hand run (plan, Results) confirmed `firstRelease:"<release>"`, `firstSeen:-<N>h`, `statsPeriod=90d`, the US host and the latest-event shape.
 
 ### Hosts and auth
 
 - Region hosts, from the API overview: "US region is hosted on `us.sentry.io`" and "DE region is hosted on `de.sentry.io`". The data-storage page asks API clients to use the region's own domain, so the hub calls `https://us.sentry.io` or `https://de.sentry.io`, never a shared host.
 - Every call sends `Authorization: Bearer <token>`.
 - Internal integration tokens are a plain `[a-f0-9]{64}` string with no prefix (token-formats page). Personal tokens are `sntryu_…` and organization tokens `sntrys_…`.
-- Read scopes (permissions page): `org:read`, `project:read`, `event:read`; `project:releases` covers release reads.
+- Read scopes (permissions page): `org:read`, `project:read`, `event:read`. The hub calls no release endpoint (the release filter is an issue search term, and `firstRelease` comes inside the issue), so it needs no release scope; the internal-integration form offers only No Access or Admin for Release.
 - The docs do not say that any endpoint reports a token's scopes, so the hub cannot refuse a token with write scopes. The README tells the user which scopes to grant, and the hub only ever sends `GET`.
 
 ### Endpoints
@@ -81,4 +81,3 @@ The reply also carries `user` (with `email`, `ip_address`), `contexts`, frame `v
 - The release is assumed to be the commit SHA. Teams that name releases otherwise get no matches until the #7 per-project mapping exists.
 - Self-hosted Sentry is not supported until #10 adds the private-address guard (threat-model row 6).
 - `sentry/http.ts` repeats about 60 lines of `vercel/http.ts`; merging them is a follow-up.
-- The search syntax (`firstRelease:"<r>"`, `firstSeen:-<N>h`) and the effect of `statsPeriod=90d` are checked against a live account in the by-hand run (Results in the plan).

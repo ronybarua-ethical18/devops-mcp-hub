@@ -417,7 +417,7 @@ No schema change (Decision 3).
 
 - [ ] **Step 1:** Write the docs.
 - [ ] **Step 2 (user + Claude, by hand):**
-  1. Create an internal integration in Sentry with `org:read`, `project:read`, `event:read`, `project:releases`, then connect one project with `curl -X POST /sentry/connect`. The user runs this; Claude never sees the token.
+  1. Create an internal integration in Sentry with `org:read`, `project:read`, `event:read`, then connect one project with `curl -X POST /sentry/connect`. The user runs this; Claude never sees the token.
   2. In Claude Code against `http://localhost:4000/mcp`: `sentry_list_projects` → `sentry_list_issues` with a release that is a real commit SHA → `sentry_get_issue`.
   3. Check that the output has the bounded stack trace, tags and the resource link, and that a planted email and IP in a test error are redacted.
 - [ ] **Step 3:** Record the results in a "Results" section at the end of this plan, then mark ADR 0009 accepted.
@@ -435,3 +435,14 @@ No schema change (Decision 3).
 - Decision 3 (region in `externalAccountId`) avoids a migration; a dedicated column is the alternative.
 - IPv4 redaction also hides four-part version strings such as `1.0.0.0`. That over-redaction is accepted: a missed address leaks personal data, an extra redaction only hides a version.
 - The server log scrubber does not use `scrubText` yet (#45).
+
+## Results (2026-12-10, by hand)
+
+Run against a real Sentry organization (US region) with an internal integration set to Read for Project, Issue & Event and Organization, and No Access for everything else. The user ran the connect call; Claude never saw the token.
+
+- `POST /sentry/connect` with one project slug answered `{"projects":1,"added":1,"removed":0}`. The first attempt found a bug: `index.ts` never passed the Sentry connect deps to the app, so the route did not exist on the real server. Fixed, with `apps/server/test/http.e2e.test.ts`.
+- A made-up test error was sent with `release` set to a commit SHA, `environment: development`, and a documentation-range email and IPv4 in the message, the user and the code.
+- `sentry_list_projects` listed the one connected project (numeric id and slug).
+- `sentry_list_issues` with that release returned exactly the test issue, so `firstRelease:"<sha>"` is the right search term. An unknown SHA returned no issues. `environment: development` with `firstSeenWithinHours: 2` and the numeric project id also returned it, so `firstSeen:-<N>h` and `statsPeriod=90d` work.
+- `sentry_get_issue` returned the issue with its latest event: the release and environment (from the tag), the exception, 4 frames with code context (±2 lines) only for the in-app frame, 10 tags and the `sentry://issues/{id}` link. `redactions: 8`. The email and the IP came back as `[REDACTED:email]` and `[REDACTED:ip]` in the title, the exception value and every context line. No `user` tag, user data or request data appeared. Versions such as `node v22.23.4` and `Ubuntu Linux 22.04` stayed readable.
+- No release scope is needed: Sentry's form offers only No Access or Admin for Release, and the hub calls no release endpoint.
