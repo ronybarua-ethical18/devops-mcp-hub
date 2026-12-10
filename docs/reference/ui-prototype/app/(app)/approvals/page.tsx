@@ -1,3 +1,5 @@
+// Approvals screen: actions the AI prepared that wait for a person (high risk glows coral), and the history.
+// Blocked or rejected decisions in the history are coral text, never glowing.
 import { ApprovalCard } from "@/components/approval-card";
 import { PageHeader, Panel } from "@/components/panel";
 import { approvalHistory, pendingApprovals } from "@/lib/mock-data";
@@ -10,7 +12,7 @@ export default function ApprovalsPage() {
         description="The AI can only prepare a change. A person approves it here before it happens."
       />
 
-      <h2 className="text-[17px] font-semibold">Waiting for you ({pendingApprovals.length})</h2>
+      <h2 className="font-display text-[20px] font-semibold">Waiting for you ({pendingApprovals.length})</h2>
       {pendingApprovals.length === 0 ? (
         <p className="text-muted">Nothing is waiting. New requests from your AI clients will appear here.</p>
       ) : (

@@ -5,7 +5,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Restyle all 7 screens of the UI prototype in the aurora look (Polar Night, Frost White, Aurora Green, coral glow), with a dark default theme and a light theme the user can switch to.
+**Goal:** Restyle all 7 screens of the UI prototype in the aurora look (Polar Night, Frost White, Aurora Green, coral glow), with a dark default theme and a light theme the user can switch to, and add the screens Phase 7 needs (sign-in, first sign-in, account states, re-sign-in dialog, connect forms with the Sentry release rule, Assistant states).
 
 **Architecture:** Every colour stays a Tailwind v4 `@theme` token whose default value is dark; `html.light` overrides the values. An inline script in the root layout adds `light` before first paint when `localStorage["hub-theme"] === "light"`. Glass and glow are CSS utilities in `globals.css`. Screens change only their class names.
 
@@ -19,6 +19,8 @@ All paths below are relative to `docs/reference/ui-prototype/` unless they start
 
 ## Global Constraints
 
+- The approved mockups (canvas "DevOps MCP Hub: aurora redesign mockups", https://claude.ai/artifact/KbgKfEJPhmmnT1ZCWkTrSv) show every screen; match them, and where they differ from the spec, the spec wins.
+- Auth pages are static and joined by links; no real sign-in in the prototype.
 - Add no runtime dependency. Fonts come from `next/font/google`. Keep exact version pins in `package.json`.
 - No raw hex, `text-white`, `bg-white`, `bg-black` or `text-black` in `app/**/*.tsx` or `components/`; colours only through tokens. Raw hex lives only in `app/globals.css`.
 - Dark is the default: `:root` / `@theme` values are dark; `html.light` overrides. Storage key `hub-theme`, values `"dark" | "light"`. No "follow system" option.
@@ -46,7 +48,7 @@ All paths below are relative to `docs/reference/ui-prototype/` unless they start
 
 - Create: `lib/theme.ts`
 - Create: `tests/theme.test.ts`
-- Modify: `package.json` (add `"test": "node --test tests/"`), `tsconfig.json` (add `"allowImportingTsExtensions": true`)
+- Modify: `package.json` (add `"test": "node --test \"tests/**/*.test.ts\""`; a bare folder is not accepted by `node --test` on Node 22), `tsconfig.json` (add `"allowImportingTsExtensions": true`)
 
 **Interfaces:**
 
@@ -124,7 +126,7 @@ All paths below are relative to `docs/reference/ui-prototype/` unless they start
 - [ ] **Step 5: Browser check** (`npm run dev`, open `/overview`): toggle switches both ways; reload keeps the choice with no dark flash in light mode; no hydration warning in the console; with DevTools blocking site data, the page stays dark and the toggle still works until reload; below 768px the top-bar toggle is visible and works.
 - [ ] **Step 6: Suggest commit:** `feat(prototype): aurora components, sidebar with theme toggle`
 
-### Task 4: Overview screen, then stop for the owner
+### Task 4: Overview screen
 
 **Files:**
 
@@ -132,24 +134,31 @@ All paths below are relative to `docs/reference/ui-prototype/` unless they start
 - Modify: `tests/design.test.ts` (add `app/(app)/overview` and `app/(app)/layout.tsx` to `SCANNED_PATHS`)
 
 - [ ] **Step 1: Add the paths to `SCANNED_PATHS` and run `npm test`.** Expected: FAIL on Overview's `text-accent`.
-- [ ] **Step 2: Restyle Overview:** the three cards become `glass` panels with `font-display` titles; the errors card gets `shadow-glow-block border-block-border` while `sentrySummary.newIssues > 0` and its number uses `font-display`; the approvals banner gets `shadow-glow-wait`; links use `text-accent-text`; machine strings keep `font-mono` and wrap with `break-all`.
+- [ ] **Step 2: Restyle Overview** (no stop afterwards: the owner approved the look on the canvas): the three cards become `glass` panels with `font-display` titles; the errors card gets `shadow-glow-block border-block-border` while `sentrySummary.newIssues > 0` and its number uses `font-display`; the approvals banner gets `shadow-glow-wait`; links use `text-accent-text`; machine strings keep `font-mono` and wrap with `break-all`.
 - [ ] **Step 3: Run `npm test` and `npm run typecheck`.** Expected: all pass.
 - [ ] **Step 4: Browser check** in both themes at 1280px and 375px: no overflow, only the errors card and the approvals banner glow at rest.
-- [ ] **Step 5: STOP.** Ask the owner to look at `/overview` in both themes and confirm the look and the heading font (Inter Tight vs Space Grotesk) before Task 5. Apply their changes to Tasks 2–4 first.
-- [ ] **Step 6: Suggest commit:** `feat(prototype): aurora Overview screen`
+- [ ] **Step 5: Suggest commit:** `feat(prototype): aurora Overview screen`
 
 ### Task 5: The other app screens
 
 **Files:**
 
 - Modify: `app/(app)/connections/page.tsx`, `app/(app)/assistant/page.tsx`, `app/(app)/activity/page.tsx`, `app/(app)/approvals/page.tsx`, `app/(app)/tool-settings/page.tsx`
+- Modify: `lib/types.ts`, `lib/mock-data.ts`, `components/activity-table.tsx`
+- Create: `tests/data.test.ts`
 - Modify: `tests/design.test.ts` (add the whole `app/(app)` folder to `SCANNED_PATHS`)
 
-- [ ] **Step 1: Widen `SCANNED_PATHS` and run `npm test`.** Expected: FAIL on Assistant (`bg-ink`, `text-white`, `bg-accent-hover`) and Activity (`bg-accent` live dot).
-- [ ] **Step 2: Restyle the screens:** hand-built panels use `glass`; section titles `font-display`; Assistant user bubble `bg-bubble text-ink`, send button uses the primary button style; Activity live dot `bg-accent-line`; Approvals history "blocked"/"rejected" cells use `text-block` without glow; code and log blocks stay `bg-code text-code-text`; the `UntrustedChip` stays visible in both themes.
-- [ ] **Step 3: Run `npm test` and `npm run typecheck`.** Expected: all pass.
-- [ ] **Step 4: Browser check** every screen in both themes at 1280px and 375px: no overflow, readable code blocks, only the high-risk approval card glows coral on Approvals.
-- [ ] **Step 5: Suggest commit:** `feat(prototype): aurora Connections, Assistant, Activity, Approvals and Tool settings`
+**Interfaces:**
+
+- Produces: `Connection.lastError?: { message: string; at: string; traceId: string }` and `ToolCall.size: string` in `lib/types.ts`.
+
+- [ ] **Step 1: Write the failing tests in `tests/data.test.ts`** (import `connections`, `toolCalls` from `../lib/mock-data.ts`): the Sentry connection has `lastError.message === "Sentry rejected the token 4 minutes ago. Nothing was changed. Replace the token to reconnect."`, `lastError.traceId === "tr_e81c02"`; the other three have no `lastError`; every tool call has a non-empty `size`; the blocked `postgres_read_query` call has `size === "—"`. Widen `SCANNED_PATHS`.
+- [ ] **Step 2: Run `npm test`.** Expected: FAIL on the data tests, and on Assistant (`bg-ink`, `text-white`, `bg-accent-hover`) and Activity (`bg-accent` live dot).
+- [ ] **Step 3: Add the type fields and mock values** (sizes from the canvas: `1.2 KB`, `3.4 KB`, `6.8 KB`, `2.9 KB`, `1.6 KB`, `—`, `0.3 KB`, `4.1 KB` in `toolCalls` order; Sentry `lastError.at` `"4 minutes ago"`). Run `npm test`: the data tests pass.
+- [ ] **Step 4: Restyle the screens** (match the canvas): Connections shows Sentry's `lastError` as a "Last test failed" `blocked` badge and a coral box with a mono trace link, and "Replace token" as the primary action; Overview's connection list shows "Needs attention" for a connection with `lastError`; Activity adds a right-aligned mono **Size** column after Result, the table takes the full row and the trace panel moves below; the Assistant page gets a `view` state (`"empty" | "working" | "error"`, default the finished answer as today) shown through a dashed "Mockup state" switch in the header, with the three states as in the spec's table. Hand-built panels use `glass`; section titles `font-display`; Assistant user bubble `bg-bubble text-ink`, send button uses the primary button style; Activity live dot `bg-accent-line`; Approvals history "blocked"/"rejected" cells use `text-block` without glow; code and log blocks stay `bg-code text-code-text`; the `UntrustedChip` stays visible in both themes.
+- [ ] **Step 5: Run `npm test` and `npm run typecheck`.** Expected: all pass.
+- [ ] **Step 6: Browser check** every screen in both themes at 1280px and 375px: no overflow, readable code blocks, only the high-risk approval card glows coral on Approvals.
+- [ ] **Step 7: Suggest commit:** `feat(prototype): aurora Connections, Assistant, Activity, Approvals and Tool settings`
 
 ### Task 6: Landing page
 
@@ -159,18 +168,41 @@ All paths below are relative to `docs/reference/ui-prototype/` unless they start
 - Modify: `tests/design.test.ts` (add `app/page.tsx` to `SCANNED_PATHS`)
 
 - [ ] **Step 1: Add the path and run `npm test`.** Expected: FAIL on the raw hex values `#3a4654`, `#b9c3ce`, `bg-white`, `text-white`, `text-accent`, `border-accent`.
-- [ ] **Step 2: Restyle:** header nav becomes a centred pill-shaped `glass` bar with `ThemeToggle` before "Try the live demo"; hero heading `font-display` 56–72px bold with the key phrase in `text-accent-text`; the security section's raw colours become tokens (`bg-code` and `text-code-text` if it was a dark band); the "with the hub" card border `border-accent-line`.
+- [ ] **Step 2: Restyle:** header nav becomes a centred pill-shaped `glass` bar with `ThemeToggle` and a secondary "Sign in" link to `/signin` before "Try the live demo"; hero heading `font-display` 56–72px bold with the key phrase in `text-accent-text`; the security section's raw colours become tokens (`bg-code` and `text-code-text` if it was a dark band); the "with the hub" card border `border-accent-line`.
 - [ ] **Step 3: Run `npm test` and `npm run typecheck`.** Expected: all pass.
 - [ ] **Step 4: Browser check** `/` in both themes at 1280px and 375px.
 - [ ] **Step 5: Suggest commit:** `feat(prototype): aurora landing page`
 
-### Task 7: Rules, skill and final check
+### Task 7: Sign-in, account and connect screens
+
+**Files:**
+
+- Create: `lib/release-rule.ts`, `lib/workspace-id.ts`, `tests/release-rule.test.ts`, `tests/workspace-id.test.ts`
+- Create: `app/signin/page.tsx`, `app/welcome/page.tsx`, `app/signed-out/page.tsx`, `app/session-expired/page.tsx`, `app/no-access/page.tsx`, `components/auth-header.tsx`
+- Create: `app/(app)/connections/[provider]/page.tsx`, `components/release-rule-form.tsx`, `components/step-up-dialog.tsx`
+- Modify: `components/approval-card.tsx` (high-risk approve opens the dialog), `app/(app)/connections/page.tsx` ("Install", "Manage", "Replace token" link to `/connections/<provider>`), `lib/types.ts`, `lib/mock-data.ts`, `tests/design.test.ts` (add the new paths to `SCANNED_PATHS`)
+
+**Interfaces:**
+
+- Produces (`lib/release-rule.ts`): `export type ReleaseRule = { kind: "sha" } | { kind: "prefix"; prefix: string } | { kind: "pattern"; pattern: string }`; `export function releaseNameFor(rule: ReleaseRule, sha: string, project: string): string`; `export function patternProblem(pattern: string): string | null`. Sentry's mock connection gets `releaseRule: { kind: "prefix", prefix: "my-shop-web@" }` (optional `Connection.releaseRule?: ReleaseRule`).
+- Produces (`lib/workspace-id.ts`): `export function workspaceIdFrom(name: string): string`: lower case, each run of characters outside `a-z0-9` becomes one `-`, no leading or trailing `-`, at most 40 characters (cut, then trim a trailing `-`).
+- Produces: `export function AuthHeader()` (logo left, `ThemeToggle` right) for the five auth pages; `export function StepUpDialog({ approval, onClose }: { approval: PendingApproval; onClose: () => void })`, a native `<dialog>` opened with `showModal()`.
+
+- [ ] **Step 1: Write the failing tests.** `tests/release-rule.test.ts`: `releaseNameFor({ kind: "sha" }, "a1b2c3d", "my-shop-web") === "a1b2c3d"`; prefix `"my-shop-web@"` → `"my-shop-web@a1b2c3d"`; pattern `"{project}@{sha}"` → `"my-shop-web@a1b2c3d"`; pattern `"v-{sha}"` → `"v-a1b2c3d"`; `patternProblem("{project}@") === "The pattern needs {sha}."`; `patternProblem("{sha}-{sha}") === "Use {sha} only once."`; `patternProblem("{project}@{sha}") === null`. `tests/workspace-id.test.ts`: `"Acme"` → `"acme"`; `"  Acme Corp!! "` → `"acme-corp"`; `"!!!"` → `""`; `"a".repeat(60)` → 40 `a`s; `"a".repeat(39) + " b"` → 39 `a`s (no trailing `-`).
+- [ ] **Step 2: Run `npm test`.** Expected: FAIL, modules not found.
+- [ ] **Step 3: Implement `lib/release-rule.ts` and `lib/workspace-id.ts`.** Run `npm test`: those tests pass.
+- [ ] **Step 4: Add the new paths to `SCANNED_PATHS` and build the screens** as in the spec's "Additional screens" table and the canvas: `/signin`, `/welcome` (client component: input bound to state, ID preview from `workspaceIdFrom`, coral message and disabled button when the ID is empty), `/signed-out`, `/session-expired` (amber card), `/no-access` (coral card with glow); `/connections/[provider]` with provider tabs as links (`github`, `vercel`, `sentry`, `postgres`; unknown provider → `notFound()`), the GitHub install states, the token forms (`type="password"`, `autoComplete="off"`, never pre-filled), and `ReleaseRuleForm` (client: three radios, the prefix or pattern input, live preview from `releaseNameFor`, `patternProblem` shown in coral); `StepUpDialog` opened from the high-risk card's "Sign in again to approve", "Continue to sign in" shows the "Approved." state.
+- [ ] **Step 5: Run `npm test` and `npm run typecheck`.** Expected: all pass.
+- [ ] **Step 6: Browser check** each new route in both themes at 1280px and 375px; the dialog traps focus, closes on Escape and returns focus to its button.
+- [ ] **Step 7: Suggest commit:** `feat(prototype): sign-in, account states, connect forms with release rule, re-sign-in dialog`
+
+### Task 8: Rules, skill and final check
 
 **Files:**
 
 - Modify: `README.md` (prototype), `.claude/skills/hub-frontend/SKILL.md`
 
-- [ ] **Step 1: Update the prototype `README.md`:** Run it (`npm test` added); design rules rewritten for dark default and both themes, the green mapping (fill / text / line), glass, glow placement and coral-wins rule, display font; screen table unchanged.
+- [ ] **Step 1: Update the prototype `README.md`:** Run it (`npm test` added); design rules rewritten for dark default and both themes, the green mapping (fill / text / line), glass, glow placement and coral-wins rule, display font; route table extended with the new routes.
 - [ ] **Step 2: Update `hub-frontend`:** replace "light mode only" and the glow ban with the spec's theme, glass and glow rules; token list with `on-accent`, `accent-text`, `accent-line`, `block-border`; red → coral; shadcn mapping table (`text-primary-foreground` → `text-on-accent`, `bg-primary` → `bg-accent`, links → `text-accent-text`, focus ring → global `accent-line` outline); allow `@custom-variant light` (from `globals.css`), still forbid shadcn's `:root` variables and `@custom-variant dark`; overlay `bg-fog/70` with blur instead of `bg-ink/40`; check list adds "both themes".
 - [ ] **Step 3: Final verification:** `npm test`, `npm run typecheck`, `npm run build` in the prototype; `npx prettier --check` on changed files from the repo root. Expected: all pass, build succeeds.
 - [ ] **Step 4: Suggest commit:** `docs: aurora design rules in the prototype README and hub-frontend skill`

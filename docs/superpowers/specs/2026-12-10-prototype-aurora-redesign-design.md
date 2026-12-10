@@ -119,7 +119,7 @@ with `on-accent` text on it.
 | `muted`                 | `#8A97AD`                 | `#536079`             | meta text, descriptions                                                                                  |
 | `line`                  | `#22314D`                 | `#D3DBE5`             | panel borders                                                                                            |
 | `line-soft`             | `#1A2740`                 | `#E2E8EF`             | row dividers                                                                                             |
-| `control`               | `#34456A`                 | `#B9C3D0`             | input and outline-button borders                                                                         |
+| `control`               | `#5A6D94`                 | `#7F8CA0`             | input and outline-button borders (3:1 on fog and surface; raised after review, was `#34456A` / `#B9C3D0`) |
 | `bubble`                | `#16233D`                 | `#E4E8ED`             | user chat bubble                                                                                         |
 | `accent`                | `#3DF5A6`                 | `#3DF5A6`             | primary button fill, active indicators, glow colour                                                      |
 | `accent-hover`          | `#6FF8BE`                 | `#2EE096`             | primary button hover                                                                                     |

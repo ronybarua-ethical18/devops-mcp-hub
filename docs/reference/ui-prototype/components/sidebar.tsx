@@ -1,8 +1,11 @@
+// App sidebar: logo, project switcher, the six screens with the approvals count, user and theme toggle.
+// On narrow screens it becomes a top bar, and the toggle moves next to the project switcher.
 "use client";
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { HubMark } from "./icons";
+import { ThemeToggle } from "./theme-toggle";
 import { currentUser, pendingApprovals, project } from "@/lib/mock-data";
 
 const items = [
@@ -20,7 +23,7 @@ export function Sidebar() {
   return (
     <nav
       aria-label="Main"
-      className="flex flex-col gap-4 border-b border-line bg-rail px-3.5 py-4 md:min-h-screen md:w-60 md:shrink-0 md:gap-5 md:border-r md:border-b-0 md:py-5"
+      className="flex flex-col gap-4 border-b border-line bg-rail/80 backdrop-blur-[16px] px-3.5 py-4 md:min-h-screen md:w-60 md:shrink-0 md:gap-5 md:border-r md:border-b-0 md:py-5"
     >
       <div className="flex items-center justify-between gap-3 md:flex-col md:items-stretch">
         <Link
@@ -30,14 +33,17 @@ export function Sidebar() {
           <HubMark />
           MCP Hub
         </Link>
-        <button
-          type="button"
-          aria-label="Switch project"
-          className="flex min-h-11 flex-col items-start gap-0.5 rounded-lg border border-line bg-surface px-3 py-2 text-left"
-        >
-          <span className="text-sm font-semibold">{project.name}</span>
-          <span className="text-xs text-muted">{project.environment}</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-label="Switch project"
+            className="flex min-h-11 flex-1 flex-col items-start gap-0.5 rounded-xl border border-line bg-surface px-3 py-2 text-left"
+          >
+            <span className="text-sm font-semibold">{project.name}</span>
+            <span className="text-xs text-muted">{project.environment}</span>
+          </button>
+          <ThemeToggle className="md:hidden" />
+        </div>
       </div>
 
       <div className="-mx-1 flex gap-0.5 overflow-x-auto px-1 md:mx-0 md:flex-col md:overflow-visible md:px-0">
@@ -48,15 +54,21 @@ export function Sidebar() {
               key={item.href}
               href={item.href}
               aria-current={active ? "page" : undefined}
-              className={`flex min-h-11 shrink-0 items-center justify-between gap-3 rounded-lg px-3 whitespace-nowrap no-underline ${
+              className={`relative flex min-h-11 shrink-0 items-center justify-between gap-3 rounded-lg px-3 whitespace-nowrap no-underline ${
                 active
-                  ? "bg-surface font-semibold text-accent shadow-[inset_0_0_0_1px_var(--color-line)] hover:text-accent"
+                  ? "bg-accent-tint font-semibold text-accent-text hover:text-accent-text"
                   : "text-ink hover:bg-surface hover:text-ink"
               }`}
             >
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-2 bottom-2 left-0 w-0.5 rounded-full bg-accent-line"
+                />
+              )}
               {item.label}
               {item.count ? (
-                <span className="min-w-[22px] rounded-full bg-wait-bg px-[7px] py-px text-center text-xs font-semibold text-wait">
+                <span className="min-w-[22px] rounded-full bg-wait-bg px-[7px] py-px text-center text-xs font-semibold text-wait shadow-glow-wait">
                   {item.count}
                 </span>
               ) : null}
@@ -68,11 +80,12 @@ export function Sidebar() {
       <div className="mt-auto hidden items-center gap-2.5 p-2 md:flex">
         <span
           aria-hidden="true"
-          className="flex size-8 items-center justify-center rounded-full bg-ink text-[13px] font-semibold text-white"
+          className="flex size-8 items-center justify-center rounded-full bg-accent text-[13px] font-semibold text-on-accent"
         >
           {currentUser.initials}
         </span>
-        <span className="text-sm">{currentUser.name}</span>
+        <span className="flex-1 text-sm">{currentUser.name}</span>
+        <ThemeToggle />
       </div>
     </nav>
   );

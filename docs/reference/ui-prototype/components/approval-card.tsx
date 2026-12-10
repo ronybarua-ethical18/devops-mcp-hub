@@ -1,23 +1,37 @@
+// One pending approval: what the AI wants to do, the exact text it will send, and approve/reject.
+// High-risk cards glow coral and need a fresh sign-in; low-risk cards get an amber border, no glow.
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PendingApproval } from "@/lib/types";
 import { Badge } from "./badge";
 import { Button } from "./buttons";
 import { CheckIcon } from "./icons";
+import { StepUpDialog } from "./step-up-dialog";
 
-type Decision = "pending" | "approved" | "rejected" | "signin";
+type Decision = "pending" | "approved" | "rejected";
 
 export function ApprovalCard({ approval }: { approval: PendingApproval }) {
   const [decision, setDecision] = useState<Decision>("pending");
+  const [stepUp, setStepUp] = useState(false);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+
+  // The decision replaces the buttons, so move keyboard focus to the result instead of losing it.
+  useEffect(() => {
+    if (decision !== "pending" && !stepUp) statusRef.current?.focus();
+  }, [decision, stepUp]);
   const high = approval.risk === "high";
 
   return (
-    <article className="flex flex-col gap-4 rounded-[10px] border border-line bg-surface p-[22px]">
+    <article
+      className={`glass flex flex-col gap-4 rounded-[14px] p-[22px] ${
+        high ? "border-block-border shadow-glow-block" : "border-wait-border"
+      }`}
+    >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <h3 className="text-lg font-semibold">{approval.action}</h3>
+          <h3 className="font-display text-lg font-semibold">{approval.action}</h3>
           <p className="text-sm text-muted">
             Requested by {approval.requestedBy} for {approval.requestedFor} at {approval.requestedAt}.
             Expires at {approval.expiresAt}.{" "}
@@ -28,7 +42,7 @@ export function ApprovalCard({ approval }: { approval: PendingApproval }) {
       </div>
 
       {approval.warning && (
-        <p className="rounded-lg bg-block-bg px-3.5 py-3 text-sm text-block-ink">{approval.warning}</p>
+        <p className="rounded-lg border border-block-border bg-block-bg px-3.5 py-3 text-sm text-block-ink">{approval.warning}</p>
       )}
 
       <div className="flex flex-col gap-2">
@@ -69,18 +83,20 @@ export function ApprovalCard({ approval }: { approval: PendingApproval }) {
             <Button variant="danger" onClick={() => setDecision("rejected")}>
               Reject
             </Button>
-            <Button variant="primary" onClick={() => setDecision(high ? "signin" : "approved")}>
+            <Button variant="primary" onClick={() => (high ? setStepUp(true) : setDecision("approved"))}>
               {high ? "Sign in again to approve" : "Approve and create issue"}
             </Button>
           </div>
         ) : (
-          <p role="status" className="text-sm font-medium">
+          <p ref={statusRef} tabIndex={-1} role="status" className="text-sm font-medium">
             {decision === "approved" && "Approved. The hub is creating the issue."}
             {decision === "rejected" && "Rejected. Nothing was sent to GitHub."}
-            {decision === "signin" && "Opening sign-in. You approve right after you sign in."}
           </p>
         )}
       </div>
+      {stepUp && (
+        <StepUpDialog approval={approval} onClose={() => setStepUp(false)} onApproved={() => setDecision("approved")} />
+      )}
     </article>
   );
 }
