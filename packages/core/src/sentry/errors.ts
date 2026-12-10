@@ -48,6 +48,8 @@ export const HINTS = {
     "Sentry is not connected for this org. An admin can connect it in the hub dashboard.",
   project_not_allowed:
     "This project is not connected to the hub. Call sentry_list_projects to see the projects you can use.",
+  project_unavailable:
+    "Sentry no longer finds this project, or the hub's token can no longer see it. Call sentry_list_projects; an admin may need to reconnect Sentry.",
   issue_not_found:
     "No issue with that id in a project connected to the hub. Call sentry_list_issues to see the issues you can use.",
   refused: "Sentry refused the hub's token. An admin must reconnect Sentry in the hub dashboard.",
@@ -55,6 +57,8 @@ export const HINTS = {
   rate_limited_unknown: "Sentry's rate limit was reached. Try again in a few minutes.",
   cancelled: "The call was cancelled before it finished. Call the tool again if you still need it.",
   flaky: "Sentry did not answer properly. Try again in a minute.",
+  paging_unknown:
+    "Sentry answered with a next page in a format the hub does not read, so the list can't be paged. Retrying won't help: narrow the filters (release, environment, firstSeenWithinHours) so the issues fit on one page.",
   connect_org: 'organization must be a Sentry organization slug, and region "us" or "de".',
   connect_projects: "projects must list 1 to 50 Sentry project slugs.",
   connect_project_not_found:
@@ -95,6 +99,9 @@ export function fromAdapterError(
       throw new SentryReadError("cancelled", HINTS.cancelled);
     case "timeout":
     case "upstream":
+      if (error.reason === "unknown_cursor") {
+        throw new SentryReadError("upstream", HINTS.paging_unknown);
+      }
       throw new SentryReadError(error.kind, HINTS.flaky);
   }
 }

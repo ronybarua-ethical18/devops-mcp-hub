@@ -140,6 +140,27 @@ describe("listIssues", () => {
     expect(page).toEqual({ items: [], nextCursor: null });
   });
 
+  it("a next page in a cursor format the hub doesn't know is upstream, not a silent end of the list", async () => {
+    server.use(
+      http.get(issuesUrl, () =>
+        HttpResponse.json([issueRow(1)], { headers: { link: link("1700000000:0:0:extra", true) } }),
+      ),
+    );
+    const error = await failure(make().listIssues(us, { projectId: PROJECT_ID, limit: 10 }));
+    expect(error.kind).toBe("upstream");
+    expect(error.reason).toBe("unknown_cursor");
+  });
+
+  it("a next link with results false ends the list even when its cursor is unknown", async () => {
+    server.use(
+      http.get(issuesUrl, () =>
+        HttpResponse.json([], { headers: { link: link("whatever", false) } }),
+      ),
+    );
+    const page = await make().listIssues(us, { projectId: PROJECT_ID, limit: 10 });
+    expect(page.nextCursor).toBeNull();
+  });
+
   const bad: Array<[string, Record<string, unknown>]> = [
     ["release with OR", { firstRelease: "abc OR is:unresolved" }],
     ["release with a quote", { firstRelease: 'a"b' }],

@@ -312,7 +312,7 @@ export function createSentryReadService(deps: SentryReadDeps): SentryReadService
           },
           options(call),
         )
-        .catch((error: unknown) => fromAdapterError(error));
+        .catch((error: unknown) => fromAdapterError(error, HINTS.project_unavailable));
       // Sentry filters by project already; a row of another project or with a malformed id is dropped.
       const items = page.items.filter(
         (i) => i.projectId === found.externalRef && NUMERIC_ID.test(i.id),

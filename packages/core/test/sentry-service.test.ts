@@ -2,6 +2,7 @@
 // Uses fake org repositories and a fake Sentry client; no database, no network.
 
 import { describe, expect, it, vi } from "vitest";
+import type { ActiveIntegration } from "@hub/db";
 import { SentryError } from "@hub/integrations";
 import {
   createSentryReadService,
@@ -20,6 +21,7 @@ import {
   sentry,
   TOKEN,
 } from "./sentry-fakes.js";
+import { HINTS } from "../src/sentry/errors.js";
 
 async function failure(promise: Promise<unknown>): Promise<SentryReadError> {
   try {
@@ -160,6 +162,25 @@ describe("listIssues", () => {
     expect(error.hint).toContain("numeric");
   });
 
+  it("a next page in a format the hub can't read gets a hint that retrying won't help", async () => {
+    const { service } = setup(
+      {},
+      { error: new SentryError("upstream", { reason: "unknown_cursor" }) },
+    );
+    const error = await failure(service.listIssues({ project: "web" }));
+    expect(error.kind).toBe("upstream");
+    expect(error.hint).toBe(HINTS.paging_unknown);
+    expect(error.hint).not.toContain("Try again");
+  });
+
+  it("a 404 from Sentry for a connected project gets a project hint, not an issue-id hint", async () => {
+    const { service } = setup({}, { error: new SentryError("not_found") });
+    const error = await failure(service.listIssues({ project: "web" }));
+    expect(error.kind).toBe("not_found");
+    expect(error.hint).toBe(HINTS.project_unavailable);
+    expect(error.hint).toContain("sentry_list_projects");
+  });
+
   it("is not_connected without an active Sentry integration", async () => {
     const { service } = setup({ active: [], found: {}, list: { items: [], nextAfter: null } });
     expect((await failure(service.listIssues({ project: "web" }))).kind).toBe("not_connected");
@@ -274,6 +295,84 @@ describe("getIssue", () => {
     const { service, client } = setup({}, { issue: issue({ projectId: "999" }) });
     expect((await failure(service.getIssue({ id: "555" }))).kind).toBe("not_found");
     expect(client.getLatestEvent).not.toHaveBeenCalled();
+  });
+
+  describe("an issue whose project is connected under another integration", () => {
+    const other: ActiveIntegration = {
+      id: "si2",
+      provider: "sentry",
+      externalAccountId: "us:beta",
+    };
+    const owned = { "101": connection({ integration: other }) };
+
+    it("is read again with the owning integration's token, and its event too", async () => {
+      const { service, client, credentials } = setup({ active: [sentry, other], found: owned });
+      const detail = await service.getIssue({ id: "555" });
+      expect(detail.id).toBe("555");
+      const asked = client.getIssue.mock.calls.map(([auth]) => `${auth.region}:${auth.org}`);
+      expect(asked).toEqual(["de:acme", "us:beta"]);
+      const [eventAuth] = client.getLatestEvent.mock.calls[0] ?? [];
+      expect(eventAuth?.org).toBe("beta");
+      expect(credentials.reveal.mock.calls.map(([id]) => id)).toEqual(["cred-si1", "cred-si2"]);
+    });
+
+    it("is not_found when the owning integration's token was already refused", async () => {
+      const { service, client } = setup({ active: [other, sentry], found: owned });
+      client.getIssue.mockImplementation(async (auth) => {
+        if (auth.org === "beta") throw new SentryError("unauthorized");
+        return issue();
+      });
+      expect((await failure(service.getIssue({ id: "555" }))).kind).toBe("not_found");
+      expect(client.getLatestEvent).not.toHaveBeenCalled();
+    });
+
+    it("is not_found when the owner's own read shows a different project", async () => {
+      const { service, client } = setup({ active: [sentry, other], found: owned });
+      client.getIssue.mockImplementation(async (auth) =>
+        issue(auth.org === "beta" ? { projectId: "202" } : {}),
+      );
+      expect((await failure(service.getIssue({ id: "555" }))).kind).toBe("not_found");
+      expect(client.getLatestEvent).not.toHaveBeenCalled();
+    });
+  });
+
+  it("an event full of personal data returns none of it (Review Focus 1)", async () => {
+    const leaky = event({
+      message: "login from 198.51.100.23 and 2001:db8:85a3::8a2e:370:7334",
+      exceptions: [
+        {
+          type: "AuthError",
+          value: "no account for jane.doe@example.com",
+          frames: [
+            {
+              filename: "app/auth.ts",
+              function: "login",
+              module: null,
+              lineNo: 12,
+              colNo: 1,
+              inApp: true,
+              context: [
+                [11, "// Cookie: sessionid=s3cr3tSess10n"],
+                [12, "fetch(u, { headers: { Authorization: 'Basic dXNlcjpwYXNzd29yZA==' } })"],
+                [13, "log(user)"],
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const { service } = setup({}, { event: leaky });
+    const text = JSON.stringify(await service.getIssue({ id: "555" }));
+    for (const secret of [
+      "jane.doe@example.com",
+      "198.51.100.23",
+      "2001:db8:85a3::8a2e:370:7334",
+      "s3cr3tSess10n",
+      "dXNlcjpwYXNzd29yZA==",
+    ]) {
+      expect(text).not.toContain(secret);
+    }
+    expect(text).toContain("app/auth.ts");
   });
 
   it("is not_found when the token can't see the issue", async () => {

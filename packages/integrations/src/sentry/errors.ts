@@ -22,19 +22,29 @@ const MESSAGES: Record<SentryErrorKind, string> = {
   upstream: "Sentry returned an unexpected result",
 };
 
+/** Why an `upstream` error happened, when the layers above should answer it differently. */
+export type SentryErrorReason = "unknown_cursor";
+
 export class SentryError extends Error {
   readonly kind: SentryErrorKind;
+  readonly reason: SentryErrorReason | undefined;
   readonly status: number | undefined;
   readonly retryAfterSeconds: number | undefined;
 
   constructor(
     kind: SentryErrorKind,
-    details: { status?: number; retryAfterSeconds?: number; detail?: string } = {},
+    details: {
+      status?: number;
+      retryAfterSeconds?: number;
+      detail?: string;
+      reason?: SentryErrorReason;
+    } = {},
   ) {
     super(details.detail === undefined ? MESSAGES[kind] : `${MESSAGES[kind]}: ${details.detail}`);
     this.name = "SentryError";
     this.kind = kind;
     this.status = details.status;
     this.retryAfterSeconds = details.retryAfterSeconds;
+    this.reason = details.reason;
   }
 }

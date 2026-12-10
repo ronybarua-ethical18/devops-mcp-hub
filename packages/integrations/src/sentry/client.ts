@@ -258,9 +258,9 @@ export function createSentryClient(
       if (q.environment !== undefined) params.set("environment", q.environment);
       if (q.cursor !== undefined) params.set("cursor", q.cursor);
       const response = await get(auth, `/api/0/organizations/${auth.org}/issues/`, params, o);
-      const cursor = nextCursor(response.headers.get("link"));
+      // The body is read first, so a cursor error below never leaves it unread.
       const rows = await readJson(response, issueListSchema, o?.signal);
-      return { items: rows.map(toIssue), nextCursor: cursor };
+      return { items: rows.map(toIssue), nextCursor: nextCursor(response.headers.get("link")) };
     },
 
     async getIssue(auth, id, o) {

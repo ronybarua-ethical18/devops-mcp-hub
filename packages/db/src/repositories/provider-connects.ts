@@ -87,16 +87,37 @@ export async function saveProviderConnection(
 
   const connections = await tx.projectConnection.findMany({
     where: { integrationId },
-    select: { id: true, externalRef: true },
+    select: { id: true, externalRef: true, projectId: true },
   });
+  // Project names in a second plain query: the tenant client refuses relation selects.
+  const names =
+    connections.length === 0
+      ? new Map<string, string>()
+      : new Map(
+          (
+            await tx.project.findMany({
+              where: { id: { in: [...new Set(connections.map((c) => c.projectId))] } },
+              select: { id: true, name: true },
+            })
+          ).map((p) => [p.id, p.name]),
+        );
   const wanted = new Map<string, ConnectTarget>();
   for (const target of input.targets)
     if (!wanted.has(target.externalRef)) wanted.set(target.externalRef, target);
-  const connected = new Set(connections.map((c) => c.externalRef));
+  const connected = new Map(connections.map((c) => [c.externalRef, c]));
 
   let added = 0;
+  const renamed: string[] = [];
   for (const [externalRef, { name, slug }] of wanted) {
-    if (connected.has(externalRef)) continue;
+    const current = connected.get(externalRef);
+    if (current !== undefined) {
+      // Keyed by the provider's stable id: a project renamed there gets its new name here (#43).
+      if (names.get(current.projectId) !== name) {
+        await tx.project.update({ where: { id: current.projectId }, data: { name } });
+        renamed.push(externalRef);
+      }
+      continue;
+    }
     const project =
       (await tx.project.findFirst({ where: { slug }, select: { id: true } })) ??
       (await tx.project.create({ data: { orgId, name, slug }, select: { id: true } }));
@@ -113,14 +134,14 @@ export async function saveProviderConnection(
   const removed = staleIds.length;
 
   // Same transaction as the writes above: a failed audit insert rolls the whole save back.
-  // Counts and project ids only; the token never goes into the log.
+  // Counts and project ids only (no names); the token never goes into the log.
   await createAuditRepo(tx, orgId).append({
     actorId: input.audit.actorId,
     action: "integration.connect",
     target: input.auditTarget,
     outcome: "ok",
     traceId: input.audit.traceId,
-    metadata: { added, removed, projectIds: [...wanted.keys()] },
+    metadata: { added, removed, renamed: renamed.length, projectIds: [...wanted.keys()] },
   });
   return { integrationId, added, removed };
 }

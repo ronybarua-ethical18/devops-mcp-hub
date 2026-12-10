@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { parseMasterKey } from "../src/crypto/envelope.js";
 import { createSentryConnectsRepo } from "../src/repositories/sentry-connects.js";
 import type { TenantClient } from "../src/tenant/client.js";
+import { scopeArgs } from "../src/tenant/scope.js";
 
 const master = parseMasterKey(randomBytes(32).toString("base64"));
 
@@ -32,11 +33,36 @@ function fakeTx() {
     project: {
       findFirst: vi.fn(async () => null),
       create: vi.fn(async (_args: unknown) => ({ id: "p1" })),
+      findMany: vi.fn(async (_args: unknown): Promise<Array<{ id: string; name: string }>> => []),
+      update: vi.fn(async (_args: unknown) => ({})),
     },
     auditEvent: { create: vi.fn(async (_args: unknown) => (calls.push("audit.create"), {})) },
   };
+  // Every call's arguments go through the real tenant rules first, so the fake can't hide a query the
+  // tenant client would refuse (such as selecting a relation).
+  const MODELS: Record<string, string> = {
+    integration: "Integration",
+    credential: "Credential",
+    projectConnection: "ProjectConnection",
+    project: "Project",
+    auditEvent: "AuditEvent",
+  };
+  const guarded = Object.fromEntries(
+    Object.entries(tx).map(([key, methods]) => [
+      key,
+      Object.fromEntries(
+        Object.entries(methods).map(([op, fn]) => [
+          op,
+          (args: unknown) => {
+            scopeArgs(MODELS[key] ?? key, op, args, "org-a");
+            return (fn as (a: unknown) => unknown)(args);
+          },
+        ]),
+      ),
+    ]),
+  );
   const db = {
-    $transaction: async (fn: (t: unknown) => unknown) => fn(tx),
+    $transaction: async (fn: (t: unknown) => unknown) => fn(guarded),
   } as unknown as TenantClient;
   return { tx, db, calls };
 }
@@ -71,5 +97,40 @@ describe("sentryConnects.save", () => {
     expect(audit).toContain("sentry:de:acme");
     expect(audit).toContain("4505278496");
     expect(audit).not.toContain("tok-SECRET-456");
+  });
+
+  const reconnect = (name: string) => ({
+    region: "de" as const,
+    org: "acme",
+    token: "tok-2",
+    scopes: [],
+    projects: [{ id: "4505278496", slug: name }],
+    audit: { actorId: "u1", traceId: "t2" },
+  });
+  const existing = [{ id: "c1", externalRef: "4505278496", projectId: "p1" }];
+
+  it("a project renamed on Sentry gets its new name on reconnect, keyed by the stable id", async () => {
+    const { tx, db } = fakeTx();
+    tx.integration.findFirst.mockResolvedValueOnce({ id: "int1" } as never);
+    tx.projectConnection.findMany.mockResolvedValueOnce(existing as never);
+    tx.project.findMany.mockResolvedValueOnce([{ id: "p1", name: "web" }]);
+    const result = await createSentryConnectsRepo(db, "org-a", master).save(reconnect("web-app"));
+    expect(result).toEqual({ integrationId: "int1", added: 0, removed: 0 });
+    expect(tx.project.update).toHaveBeenCalledWith({
+      where: { id: "p1" },
+      data: { name: "web-app" },
+    });
+    expect(tx.project.create).not.toHaveBeenCalled();
+    expect(JSON.stringify(tx.auditEvent.create.mock.calls[0]?.[0])).toContain('"renamed":1');
+    expect(JSON.stringify(tx.auditEvent.create.mock.calls[0]?.[0])).not.toContain("web-app");
+  });
+
+  it("an unchanged name is not written again", async () => {
+    const { tx, db } = fakeTx();
+    tx.integration.findFirst.mockResolvedValueOnce({ id: "int1" } as never);
+    tx.projectConnection.findMany.mockResolvedValueOnce(existing as never);
+    tx.project.findMany.mockResolvedValueOnce([{ id: "p1", name: "web" }]);
+    await createSentryConnectsRepo(db, "org-a", master).save(reconnect("web"));
+    expect(tx.project.update).not.toHaveBeenCalled();
   });
 });

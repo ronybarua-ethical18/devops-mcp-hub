@@ -15,4 +15,5 @@ export type {
   SentryRegion,
 } from "./client.js";
 export { SentryError } from "./errors.js";
+export type { SentryErrorReason } from "./errors.js";
 export type { SentryErrorKind } from "./errors.js";

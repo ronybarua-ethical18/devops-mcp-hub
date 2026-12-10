@@ -574,12 +574,14 @@ describe.skipIf(!url)("vercel connection save against Postgres", () => {
       expect(entries[0]?.metadata).toEqual({
         added: 2,
         removed: 0,
+        renamed: 0,
         projectIds: ["prj_1", "prj_2"],
       });
       const text = JSON.stringify(entries);
       expect(entries[1]?.metadata).toEqual({
         added: 1,
         removed: 1,
+        renamed: 0,
         projectIds: ["prj_2", "prj_3"],
       });
       expect(entries.map((e) => e.traceId)).toEqual([audit.traceId, audit.traceId]);
@@ -621,6 +623,30 @@ describe.skipIf(!url)("vercel connection save against Postgres", () => {
         orderBy: { externalRef: "asc" },
       });
       expect(connections.map((c) => c.externalRef)).toEqual(["prj_2", "prj_3"]);
+    },
+    SLOW_TEST_MS,
+  );
+  it(
+    "a project renamed on Vercel gets its new name on reconnect, only in its own org",
+    async () => {
+      const reposA = forOrg(prisma, ids.orgA, deps);
+      const result = await reposA.vercelConnects.save({
+        teamId: "team_1",
+        token: token2,
+        projects: [
+          { id: "prj_2", name: "api-v2" },
+          { id: "prj_3", name: "docs" },
+        ],
+        audit,
+      });
+      expect([result.added, result.removed]).toEqual([0, 0]);
+      const pageA = await reposA.connections.list("vercel", { limit: 10 });
+      expect(pageA.items.map((c) => [c.externalRef, c.projectName])).toEqual([
+        ["prj_2", "api-v2"],
+        ["prj_3", "docs"],
+      ]);
+      const pageB = await forOrg(prisma, ids.orgB, deps).connections.list("vercel", { limit: 10 });
+      expect(pageB.items.map((c) => [c.externalRef, c.projectName])).toEqual([["prj_2", "api"]]);
     },
     SLOW_TEST_MS,
   );
@@ -716,7 +742,12 @@ describe.skipIf(!url)("sentry connection save against Postgres", () => {
         orderBy: { createdAt: "asc" },
       });
       expect(entries.map((e) => e.target)).toEqual(["sentry:de:acme", "sentry:de:acme"]);
-      expect(entries[1]?.metadata).toEqual({ added: 1, removed: 1, projectIds: ["102", "103"] });
+      expect(entries[1]?.metadata).toEqual({
+        added: 1,
+        removed: 1,
+        renamed: 0,
+        projectIds: ["102", "103"],
+      });
       const text = JSON.stringify(entries);
       expect(text).not.toContain(token1);
       expect(text).not.toContain(token2);
@@ -750,6 +781,31 @@ describe.skipIf(!url)("sentry connection save against Postgres", () => {
       expect(vercel.items.map((c) => c.externalRef)).toEqual(["prj_x"]);
       const credentialId = await repos.credentials.latestFor(integrationId);
       expect(await repos.credentials.reveal(credentialId ?? "", audit)).toBe(token2);
+    },
+    SLOW_TEST_MS,
+  );
+
+  it(
+    "a project renamed on Sentry gets its new name on reconnect, without a new connection",
+    async () => {
+      const repos = forOrg(prisma, ids.orgA, deps);
+      const result = await repos.sentryConnects.save({
+        region: "de",
+        org: "acme",
+        token: token2,
+        scopes: [],
+        projects: [
+          { id: "102", slug: "api-v2" },
+          { id: "103", slug: "docs" },
+        ],
+        audit,
+      });
+      expect([result.added, result.removed]).toEqual([0, 0]);
+      const page = await repos.connections.list("sentry", { limit: 10 });
+      expect(page.items.map((c) => [c.externalRef, c.projectName])).toEqual([
+        ["102", "api-v2"],
+        ["103", "docs"],
+      ]);
     },
     SLOW_TEST_MS,
   );
