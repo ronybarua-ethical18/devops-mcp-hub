@@ -31,6 +31,7 @@ import {
   environmentOrNull,
   isDeploymentId,
   isProjectId,
+  isVercelHostname,
   shaOrNull,
   stateOrNull,
   type DeploymentState,
@@ -162,6 +163,11 @@ export interface VercelReadService {
 /** Cut, then redact. Every provider-written string leaves this service through here (or the log path). */
 function clean(text: string | null, max: number): string | null {
   return text === null ? null : redactSecrets(capText(text, max)).text;
+}
+
+/** A deployment hostname as Vercel generated it is kept readable; any other url is cut and redacted. */
+function cleanUrl(url: string | null): string | null {
+  return url !== null && isVercelHostname(url) ? url : clean(url, MAX_SHORT_CHARS);
 }
 
 function options(call: CallContext | undefined): VercelCallOptions {
@@ -375,7 +381,7 @@ export function createVercelReadService(deps: VercelReadDeps): VercelReadService
         untrusted_content: {
           deployments: items.map((d) => ({
             id: d.id,
-            url: clean(d.url, MAX_SHORT_CHARS),
+            url: cleanUrl(d.url),
             commitMessage: clean(d.commitMessage, MAX_MESSAGE_CHARS),
             commitRef: clean(d.commitRef, MAX_SHORT_CHARS),
             creator: clean(d.creator, MAX_SHORT_CHARS),
@@ -396,7 +402,7 @@ export function createVercelReadService(deps: VercelReadDeps): VercelReadService
         readyAt: d.readyAt,
         commitSha: shaOrNull(d.commitSha),
         untrusted_content: {
-          url: clean(d.url, MAX_SHORT_CHARS),
+          url: cleanUrl(d.url),
           commitMessage: clean(d.commitMessage, MAX_MESSAGE_CHARS),
           commitRef: clean(d.commitRef, MAX_SHORT_CHARS),
           creator: clean(d.creator, MAX_SHORT_CHARS),

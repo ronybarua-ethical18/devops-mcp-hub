@@ -1,6 +1,6 @@
 // The public face of the db package: everything other packages may import from @hub/db.
-// Only safe entry points are exported (forOrg, createPrisma, createIdentityRepo, key parsing); internals stay private.
-export { createPrisma } from "./client.js";
+// Only safe entry points are exported (forOrg, createPrisma, warmUp, createIdentityRepo, key parsing); internals stay private.
+export { createPrisma, warmUp } from "./client.js";
 export { parseMasterKey, type MasterKey } from "./crypto/envelope.js";
 export { forOrg, type OrgRepositories, type RepoDeps } from "./repositories/index.js";
 export type { AuditEventInput, AuditRepo } from "./repositories/audit.js";

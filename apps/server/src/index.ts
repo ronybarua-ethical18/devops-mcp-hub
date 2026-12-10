@@ -1,7 +1,7 @@
 // The server's entry point: checks the environment and builds the shared dependencies once, then serves the hub over
 // HTTP (Fastify: /mcp and the dev-only GitHub install and Vercel connect routes) by default, or over stdin/stdout with --stdio for a local client.
 
-import { createPrisma } from "@hub/db";
+import { createPrisma, warmUp } from "@hub/db";
 import type { LogError } from "@hub/mcp";
 import { pino } from "pino";
 import { buildApp } from "./app.js";
@@ -36,6 +36,9 @@ if (stdio && env.DEV_AUTH === undefined) {
 // On stdio, stdout belongs to the protocol: one log line there would break the client.
 const logger = createLogger({ level: env.LOG_LEVEL }, stdio ? pino.destination(2) : undefined);
 const prisma = createPrisma(env.DATABASE_URL);
+// Open one pooled connection now, so a client's first request doesn't pay for it (Claude Code gives it 5 s).
+// Not awaited: the server starts either way, and a failure logs only the driver's error code.
+void warmUp(prisma, (code) => logger.warn({ code }, "database warm-up failed"));
 const { githubInstall, vercelConnect, ...deps } = buildHubDeps(env, prisma);
 
 if (stdio && env.DEV_AUTH !== undefined) {

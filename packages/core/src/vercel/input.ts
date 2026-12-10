@@ -62,6 +62,17 @@ export function isDeploymentId(value: string): boolean {
   return DEPLOYMENT_ID.test(value);
 }
 
+// One DNS label under vercel.app, lower case only: the form of the hostnames Vercel generates for deployments.
+const VERCEL_HOSTNAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.vercel\.app$/;
+
+/**
+ * True for a generated deployment hostname ("<project>-<hash>-<scope>.vercel.app"). Its hash part looks random to
+ * the entropy pass, which would redact the whole label; a lower-case DNS label is not a secret format, so it is kept.
+ */
+export function isVercelHostname(value: string): boolean {
+  return VERCEL_HOSTNAME.test(value);
+}
+
 /** A known deployment state, or null: anything else from Vercel is not put in trusted output. */
 export function stateOrNull(value: string | null): DeploymentState | null {
   return value !== null && STATES.has(value) ? (value as DeploymentState) : null;

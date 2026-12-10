@@ -309,6 +309,23 @@ describe("getDeployment", () => {
     });
   });
 
+  it("keeps a generated Vercel deployment hostname readable instead of redacting it", async () => {
+    const host = "stylevibe-app-3k9xq2m7v-rbaruas-projects.vercel.app";
+    const { service } = setup({}, { deployment: deployment({ url: host }) });
+    const result = await service.getDeployment({ id: "dpl_one" });
+    expect(result.untrusted_content.url).toBe(host);
+  });
+
+  it("still redacts a url that is not a plain lower-case vercel.app hostname", async () => {
+    const secret = "Zk3Qp9Xv2Lm8Ty5Bn7Wc4Rh6Jd1Fs0Ga";
+    for (const url of [`${secret}.vercel.app`, `evil.example/?token=${secret}`]) {
+      const { service } = setup({}, { deployment: deployment({ url }) });
+      const result = await service.getDeployment({ id: "dpl_one" });
+      expect(result.untrusted_content.url).not.toContain(secret);
+      expect(result.untrusted_content.url).toContain("[REDACTED:");
+    }
+  });
+
   it("passes null fields through as null", async () => {
     const { service } = setup(
       {},

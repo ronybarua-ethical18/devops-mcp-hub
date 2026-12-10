@@ -3,13 +3,13 @@
 
 # ADR 0008: Vercel adapter and build-log redaction
 
-- **Status:** Draft
+- **Status:** Accepted
 - **Date:** 2026-12-07
 - **Issue:** #5 (Phase 5: Vercel adapter, deployments and redacted build logs)
 
 ## Context
 
-Phase 5 adds read-only Vercel tools: projects, deployments and a bounded excerpt of a deployment's build log (plan: `docs/superpowers/plans/2026-12-07-phase-5-vercel-adapter.md`). Build logs are long, slow to fetch and can contain secrets, so the log tool reports progress, stops fetching when the client cancels, and redacts secrets line by line before anything leaves the hub.
+Phase 5 adds read-only Vercel tools: projects, deployments and a bounded excerpt of a deployment's build log (plan: `docs/superpowers/plans/2026-12-07-phase-5-vercel-adapter.md`). Build logs are long, slow to fetch and can contain secrets, so the log tool reports progress, stops fetching when the client cancels, and redacts secrets before anything leaves the hub.
 
 Two things had to be checked before any code depends on them: the Vercel REST shapes the adapter reads, and how `@modelcontextprotocol/server` 2.4.0 hands a tool call its progress token and abort signal when the hub serves `/mcp` statelessly (ADR 0004) and over `--stdio`.
 
@@ -19,11 +19,11 @@ No secret values are recorded here.
 
 ### Vercel REST shapes
 
-**Source: the official REST API reference (`https://vercel.com/docs/rest-api`, pages dated 2026-12-07), not a live account.** The optional user `curl` against a real deployment (plan task 1, step 2) was skipped. Every shape below is unconfirmed against real responses until the task 8 by-hand run.
+**Source: the official REST API reference (`https://vercel.com/docs/rest-api`, pages dated 2026-12-07), not a live account.** The optional user `curl` against a real deployment (plan task 1, step 2) was skipped. Every shape below was unconfirmed against real responses until the task 8 by-hand run, which confirmed them (see By-hand run).
 
 All endpoints take `Authorization: Bearer <token>` and the optional `teamId` (or `slug`) query parameter to act for a team.
 
-**`GET /v9/projects/{idOrName}`**: path parameter is the project id or name. Fields used, all `string` and required: `id`, `name`, `accountId`.
+**`GET /v9/projects/{idOrName}`**: path parameter is the project id or name. Fields used, both `string` and required: `id` and `name` (the reference also lists `accountId`, which the adapter does not read).
 
 **`GET /v6/deployments`** (see the note on versions below). _The code calls `/v7/deployments`; see the version note at the end of this section and the Adapter decision._ Query parameters used: `projectId` (id or name), `limit` (number), `until` (JavaScript ms timestamp; "created before"), `teamId`. Others offered: `since`, `from`/`to`, `target`, `state`, `branch`, `sha`, `app`, `users`. Response `{ deployments: [...], pagination }`, both required.
 
@@ -63,7 +63,7 @@ The 200 response is a union: a reduced public view (`id`, `readyState`, `aliasAs
 
 `type` is one of `command` `delimiter` `deployment-state` `edge-function-invocation` `exit` `fatal` `metric` `middleware` `middleware-invocation` `report` `stderr` `stdout`. The adapter reads `type`, `created`, and the line from `payload.text`, falling back to a top-level `text`; events without text are skipped. There is no cursor: to page forward, ask again with `since` = the last event's `created` (and drop events already seen, since the bound may be inclusive) until a page has fewer than `limit` events.
 
-**Version note.** The reference now documents `GET /v7/deployments`, not `/v6`. The plan names `/v6`; v7's documented response has every field above (it adds `id` = `uid`). Whether `/v6` still answers, and with the same fields, is unconfirmed until the task 8 run; if it does not, the adapter moves to `/v7` with no change to the fields it reads.
+**Version note.** The reference now documents `GET /v7/deployments`, not `/v6`. The plan names `/v6`; v7's documented response has every field above (it adds `id` = `uid`). The adapter therefore calls `/v7` (see Decision); whether its real replies match these fields is confirmed by the task 8 run.
 
 ### Progress token and abort signal (SDK 2.4.0)
 
@@ -85,6 +85,17 @@ So over HTTP cancellation works through (c), not (b), and stdio works. **This ho
 - **Sending progress:** `await ctx.mcpReq.notify({ method: "notifications/progress", params: { progressToken, progress, total?, message? } })`, with the token exactly as received. It goes out on the call's own SSE response (HTTP) or the connection (stdio) and reaches the client's `onprogress` as `{ progress, total, message }`. Send it only when a token is present.
 - **The hub's registry drops `ctx` today** (`createHubServer` calls `runTool(tool, input, ...)` without the SDK's second argument). Task 6 must pass the SDK `ServerContext` into the `CallContext` it builds.
 
+## By-hand run (2026-12-10)
+
+Against a real Vercel personal account (one project, three production deployments, all `READY`) and Claude Code over HTTP with Auth0 sign-in, using the hub on this branch.
+
+- **Connect:** `POST /vercel/connect` checked the project with Vercel and saved it (`{"projects":1,"added":1,"removed":0}`). The request log has method and path only; no token or `Authorization` header appears anywhere in the server log.
+- **Reply shapes:** `/v9/projects`, `/v7/deployments`, `/v13/deployments/{id}` and `/v3/deployments/{id}/events` answered with the fields in Checks; every structured field (state, environment, dates, commit SHA) was filled. `vercel_list_projects`, `vercel_list_deployments`, `vercel_get_build_log` and both resources returned schema-valid output.
+- **Build log:** 633 lines in one page (`truncated: false`), a 200-line tail, the `resource_link`, and 2 redactions (a build-cache id and a turbo run-summary file name). No error window, which is correct for a successful build whose only error-looking line was already in the tail. A scan of the full redacted log found no remaining secret; environment variable names appear, values do not. An unknown deployment id got the fixed `not_found` text.
+- **Cancel:** pressing Esc in Claude Code during `vercel_get_build_log` closed the call's response stream. The hub's handler returned 499 within 0.9 s, the call's abort signal fired while it was still reading the deployment, and no build-log fetch followed. So Claude Code cancels the way Checks (c) relies on. Claude's web connector was not tested.
+- **Over-redaction seen:** every deployment `url` came back as `[REDACTED:high_entropy].vercel.app`, because Vercel's generated hostnames look random. Fixed in this PR: a `url` that is one lower-case DNS label under `vercel.app` (the form Vercel generates) is kept as is; any other `url` is still cut and redacted (see Redaction).
+- **Not Vercel-specific, seen on the way:** Claude Code gives the `server/discover` probe 5 s. Against a distant dev database (about 250 ms per query, about 2 s per new TLS connection, idle connections closed after 10 s by the pool default), the first probe after a quiet spell took 5.5 to 6 s (Auth0 gate, then the provider lookup), so Claude Code reported a timeout until the pool was warm. Fixed in this PR in `packages/db/src/client.ts`: idle connections are kept for 5 minutes with TCP keepalive, and the server opens one connection at startup (`warmUp`, not awaited, never throws). Measured with an SDK client in the same `auto` mode: the first connect went from 3.2 s to 0.35 s, and a connect after 30 s idle took 0.25 s.
+
 ## Decision
 
 ### Adapter (`packages/integrations/src/vercel`)
@@ -94,7 +105,7 @@ So over HTTP cancellation works through (c), not (b), and stdio works. **This ho
 - **Ids are checked before a URL is built** (`dpl_...`, `prj_...`, or a Vercel project name), so a model-supplied id cannot change the request path.
 - **Build-log events.** Only `stdout`, `stderr` and `command` events with text count; each text is split into lines. The adapter pages forward oldest first, 1000 events a page, passing the last event's `created` as `since` and dropping repeats at that boundary (the bound may be inclusive).
 - **Paging safety.** At most 50 pages and 5000 lines (the service's `MAX_FULL_LINES`), each line cut to 1000 characters as it is collected (`MAX_LOG_LINE_CHARS`), so a hostile log of huge lines cannot hold many megabytes. `readBuildLog` also returns each line's original length (`lineLengths`), so the service's `[truncated: N more characters]` marker counts N from what Vercel sent. A full page that moves nothing forward (no new event, or no timestamp) stops the loop with `truncated: true` instead of repeating forever, and so does hitting the page cap or the line cap with events left. A pre-aborted or aborted call stops with `cancelled`.
-- **Errors** are one `VercelError` kind with fixed text: 401 `unauthorized`, 403 `forbidden`, 404 `not_found`, 429 `rate_limited` (with `Retry-After` seconds when numeric), a 10 s timeout, a failed JSON or schema check `upstream`. No token, URL or Vercel reply body is copied into an error.
+- **Errors** are one `VercelError` kind with fixed text: 401 `unauthorized`, 403 `forbidden`, 404 `not_found`, 429 `rate_limited` (with `Retry-After` seconds when numeric), a 10 s timeout `timeout`, any other non-2xx status, a network failure or a failed JSON or schema check `upstream`, and the caller's abort `cancelled` (it wins when both the timeout and the abort fired). No token, URL or Vercel reply body is copied into an error.
 
 ### Connect flow and allowlist
 
@@ -114,18 +125,18 @@ So over HTTP cancellation works through (c), not (b), and stdio works. **This ho
 
 The scanners are hand-written index walks, linear in the input, because a backtracking regex throws on multi-megabyte lines. The function never throws: if a scan fails, the whole text becomes `[REDACTED:unprocessable]` (fail closed).
 
-The service cuts each line (500 characters for the excerpt, 1000 for the resource), **joins the capped lines and redacts once**, then splits back into lines, so a multi-line secret such as a PEM key is caught. The error window and tail are chosen from the redacted lines. Provider-written text outside the log (URL, commit message, branch, creator, error message) is cut and redacted too, and sits under `untrusted_content` in every output; summaries never quote it.
+The service cuts each line (500 characters for the excerpt, 1000 for the resource), **joins the capped lines and redacts once**, then splits back into lines, so a multi-line secret such as a PEM key is caught. The error window and tail are chosen from the redacted lines. Provider-written text outside the log (URL, commit message, branch, creator, error message) is cut and redacted too, except a deployment `url` that is exactly one lower-case DNS label under `vercel.app` (`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.vercel\.app$`): Vercel generates it, its hash part would otherwise be redacted as high entropy, and a lower-case DNS label is not a secret format. Everything outside the log sits under `untrusted_content` in every output; summaries never quote it.
 
 ### Tools and resources
 
-Read-only: `vercel_list_projects` (the allowlist, hub database only), `vercel_list_deployments`, `vercel_get_build_log` (the last 200 lines, a window of 10 lines before to 40 after the first error line when it is not already in the tail, and a `resource_link`), and the resources `vercel://deployments/{id}` and `vercel://deployments/{id}/build-log`. The tool call reports progress per fetched page when the client sent a token and passes the call's abort signal to every Vercel fetch.
+Read-only: `vercel_list_projects` (the allowlist, hub database only), `vercel_list_deployments`, `vercel_get_build_log` (the last 200 lines, a window of 10 lines before to 40 after the first error line when it is not already in the tail, cut where the tail starts so no line is returned twice, and a `resource_link`), and the resources `vercel://deployments/{id}` and `vercel://deployments/{id}/build-log`. The tool call reports progress per fetched page when the client sent a token and passes the call's abort signal to every Vercel fetch.
 
 ### Cancellation
 
-- **HTTP:** a client cancels by closing the call's response stream (verified with the SDK client in Checks (c)); a `notifications/cancelled` POST does nothing under stateless serving. `apps/server/test/vercel-cancel.test.ts` covers the SDK client. **Whether Claude's connector cancels this way is not yet confirmed**; the by-hand run decides it.
+- **HTTP:** a client cancels by closing the call's response stream (verified with the SDK client in Checks (c)); a `notifications/cancelled` POST does nothing under stateless serving. `apps/server/test/vercel-cancel.test.ts` covers the SDK client. Claude Code over HTTP cancels this way (confirmed in the by-hand run); Claude's web connector was not tested.
 - **stdio:** `notifications/cancelled` aborts the handler.
 - A cancelled tool call returns the fixed `CANCELLED_TEXT`; a cancelled resource read returns JSON-RPC `-32603` with the same fixed text (JSON-RPC has no cancelled code; the cancelling client usually never reads it).
-- The error codes for Vercel failures follow ADR 0006: `not_connected`, `forbidden` and `unauthorized` are `-32090`; `rate_limited` is `-32091`; `project_not_allowed` and `not_found` are the SDK's resource-not-found error.
+- Resource reads map Vercel failures to the codes of ADR 0006 (tool calls return an `isError` result with the same fixed text instead): `not_connected`, `forbidden` and `unauthorized` are `-32090`; `rate_limited` is `-32091`; `project_not_allowed` and `not_found` are the SDK's resource-not-found error.
 
 ## Consequences
 
