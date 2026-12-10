@@ -1,11 +1,13 @@
 <!-- How to run the dashboard UI prototype, what each route shows, and the design rules it follows.
-     Phase 7 ports these screens into apps/web; the hub-frontend skill repeats the rules for that work. -->
+     Frozen reference: the live dashboard is apps/web, which ported every screen in Phase 7. -->
 
 # DevOps MCP Hub: dashboard UI
 
 React code for the DevOps MCP Hub screens in the "aurora" look (dark by default, light available),
 matching the design mockups and `docs/superpowers/specs/2026-12-10-prototype-aurora-redesign-design.md`.
 Built with Next.js (App Router), TypeScript and Tailwind CSS.
+
+This prototype is now frozen reference. The live dashboard is `apps/web`; make changes there.
 
 ## Run it
 

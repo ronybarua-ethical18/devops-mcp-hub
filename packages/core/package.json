@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./release-rule": "./src/release-rule.ts",
+    "./workspace-id": "./src/workspace-id.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
