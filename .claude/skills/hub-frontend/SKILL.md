@@ -22,9 +22,9 @@ pick other fonts, palettes, gradients, textures or showy motion.
 2. **The prototype components** (`components/`: `Panel`, `PageHeader`, `Badge`, `UntrustedChip`, `Button`,
    `ButtonLink`, `TraceTimeline`, `ApprovalCard`, `StepUpDialog`, `ActivityTable`, `CopyButton`,
    `ToolToggle`, `ThemeToggle`, `Sidebar`, `AuthHeader`, `AccountState`, `ReleaseRuleForm`).
-   Port them into `apps/web/components/` and reuse them. Don't rebuild a near-copy.
-3. **`lib/types.ts`** in the prototype: the data shapes the screens expect. Keep them when the real API
-   replaces `mock-data.ts`. Adding a field the real data needs is fine; renaming or reshaping an existing
+   They are already ported into `apps/web/components/`: reuse those. Don't rebuild a near-copy.
+3. **`apps/web/lib/types.ts`**: the display-ready shapes the screens render. Keep them when the real API
+   replaces the mock data. Adding a field the real data needs is fine; renaming or reshaping an existing
    one is a design change to raise first. (Where the data comes from is the phase plan's job, not this
    skill's.)
 4. **shadcn/ui** only for primitives the prototype doesn't have (dialog, dropdown, popover, tabs, tooltip,
@@ -33,6 +33,10 @@ pick other fonts, palettes, gradients, textures or showy motion.
    relevant guide in `apps/web/node_modules/next/dist/docs/` before using a Next API (server actions,
    `cookies()`, caching, `cacheComponents`, routing, fonts).
 6. General design judgment (`frontend-design`) only for what the above leave open.
+
+The prototype is frozen reference: don't edit it. In `apps/web`, screens read data only through
+`lib/data/` and change things only through the server actions in `lib/actions/`; never import
+`lib/data/mock.ts` from a screen or component (a test fails if you do).
 
 ## Tokens: keep the prototype's names
 

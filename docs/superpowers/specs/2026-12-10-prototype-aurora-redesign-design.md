@@ -109,35 +109,35 @@ timeline line and dots, `CheckIcon`, `HubMark`, `accent-accent` checkboxes, the 
 landing "with the hub" border) become `accent-line`. Light-mode `accent` (`#3DF5A6`) is only ever a fill
 with `on-accent` text on it.
 
-| Token                   | Dark (default)            | Light                 | Used for                                                                                                 |
-| ----------------------- | ------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------- |
-| `fog`                   | `#0B1426`                 | `#EEF2F6`             | page background                                                                                          |
-| `rail`                  | `#0E1A2F`                 | `#E4EAF1`             | sidebar, table headers, inset areas                                                                      |
-| `surface`               | `#111D33`                 | `#FFFFFF`             | panels and cards (solid fallback for glass)                                                              |
-| `ink`                   | `#EEF2F6`                 | `#0B1426`             | main text                                                                                                |
-| `ink-soft`              | `#B8C3D3`                 | `#2E3B52`             | secondary text                                                                                           |
-| `muted`                 | `#8A97AD`                 | `#536079`             | meta text, descriptions                                                                                  |
-| `line`                  | `#22314D`                 | `#D3DBE5`             | panel borders                                                                                            |
-| `line-soft`             | `#1A2740`                 | `#E2E8EF`             | row dividers                                                                                             |
+| Token                   | Dark (default)            | Light                 | Used for                                                                                                  |
+| ----------------------- | ------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------- |
+| `fog`                   | `#0B1426`                 | `#EEF2F6`             | page background                                                                                           |
+| `rail`                  | `#0E1A2F`                 | `#E4EAF1`             | sidebar, table headers, inset areas                                                                       |
+| `surface`               | `#111D33`                 | `#FFFFFF`             | panels and cards (solid fallback for glass)                                                               |
+| `ink`                   | `#EEF2F6`                 | `#0B1426`             | main text                                                                                                 |
+| `ink-soft`              | `#B8C3D3`                 | `#2E3B52`             | secondary text                                                                                            |
+| `muted`                 | `#8A97AD`                 | `#536079`             | meta text, descriptions                                                                                   |
+| `line`                  | `#22314D`                 | `#D3DBE5`             | panel borders                                                                                             |
+| `line-soft`             | `#1A2740`                 | `#E2E8EF`             | row dividers                                                                                              |
 | `control`               | `#5A6D94`                 | `#7F8CA0`             | input and outline-button borders (3:1 on fog and surface; raised after review, was `#34456A` / `#B9C3D0`) |
-| `bubble`                | `#16233D`                 | `#E4E8ED`             | user chat bubble                                                                                         |
-| `accent`                | `#3DF5A6`                 | `#3DF5A6`             | primary button fill, active indicators, glow colour                                                      |
-| `accent-hover`          | `#6FF8BE`                 | `#2EE096`             | primary button hover                                                                                     |
-| `on-accent` (new)       | `#0B1426`                 | `#0B1426`             | text on an `accent` fill (12.97:1)                                                                       |
-| `accent-text` (new)     | `#3DF5A6`                 | `#08754A`             | links, active nav text, green text (12.97:1 / 5.11:1)                                                    |
-| `accent-line` (new)     | `#3DF5A6`                 | `#0E9F68`             | green lines, dots, icons, checkboxes, outlines, the active-nav bar (light: 3.4:1 on white, 3.0:1 on fog) |
-| `accent-tint`           | `rgb(61 245 166 / 0.10)`  | `#E3FBF1`             | selected row, active nav background                                                                      |
-| `wait`                  | `#F5B84D`                 | `#8A5300`             | waiting text and icons                                                                                   |
-| `wait-bg`               | `rgb(245 184 77 / 0.12)`  | `#FFF3DC`             | waiting badge and card background                                                                        |
-| `wait-border`           | `rgb(245 184 77 / 0.35)`  | `#E9C98A`             | waiting card border                                                                                      |
-| `wait-ink`              | `#FFD48A`                 | `#5C3700`             | text inside waiting cards                                                                                |
-| `block`                 | `#FF7A6B`                 | `#C2392B`             | coral: failed, blocked, high-risk text and icons                                                         |
-| `block-bg`              | `rgb(255 122 107 / 0.12)` | `#FDECEA`             | coral badge and card background                                                                          |
-| `block-border` (new)    | `rgb(255 122 107 / 0.40)` | `#F2B8B0`             | coral card border                                                                                        |
-| `block-ink`             | `#FFB3A9`                 | `#8A2219`             | text inside coral cards                                                                                  |
-| `code`                  | `#060C18`                 | `#0B1426`             | code and log blocks (dark in both themes)                                                                |
-| `code-text`             | `#D7DEE8`                 | `#D7DEE8`             | text in code blocks                                                                                      |
-| `diff-del` / `diff-add` | `#FF9C91` / `#7FF2BF`     | `#FFADA6` / `#9FE3B8` | diff lines in code blocks                                                                                |
+| `bubble`                | `#16233D`                 | `#E4E8ED`             | user chat bubble                                                                                          |
+| `accent`                | `#3DF5A6`                 | `#3DF5A6`             | primary button fill, active indicators, glow colour                                                       |
+| `accent-hover`          | `#6FF8BE`                 | `#2EE096`             | primary button hover                                                                                      |
+| `on-accent` (new)       | `#0B1426`                 | `#0B1426`             | text on an `accent` fill (12.97:1)                                                                        |
+| `accent-text` (new)     | `#3DF5A6`                 | `#08754A`             | links, active nav text, green text (12.97:1 / 5.11:1)                                                     |
+| `accent-line` (new)     | `#3DF5A6`                 | `#0E9F68`             | green lines, dots, icons, checkboxes, outlines, the active-nav bar (light: 3.4:1 on white, 3.0:1 on fog)  |
+| `accent-tint`           | `rgb(61 245 166 / 0.10)`  | `#E3FBF1`             | selected row, active nav background                                                                       |
+| `wait`                  | `#F5B84D`                 | `#8A5300`             | waiting text and icons                                                                                    |
+| `wait-bg`               | `rgb(245 184 77 / 0.12)`  | `#FFF3DC`             | waiting badge and card background                                                                         |
+| `wait-border`           | `rgb(245 184 77 / 0.35)`  | `#E9C98A`             | waiting card border                                                                                       |
+| `wait-ink`              | `#FFD48A`                 | `#5C3700`             | text inside waiting cards                                                                                 |
+| `block`                 | `#FF7A6B`                 | `#C2392B`             | coral: failed, blocked, high-risk text and icons                                                          |
+| `block-bg`              | `rgb(255 122 107 / 0.12)` | `#FDECEA`             | coral badge and card background                                                                           |
+| `block-border` (new)    | `rgb(255 122 107 / 0.40)` | `#F2B8B0`             | coral card border                                                                                         |
+| `block-ink`             | `#FFB3A9`                 | `#8A2219`             | text inside coral cards                                                                                   |
+| `code`                  | `#060C18`                 | `#0B1426`             | code and log blocks (dark in both themes)                                                                 |
+| `code-text`             | `#D7DEE8`                 | `#D7DEE8`             | text in code blocks                                                                                       |
+| `diff-del` / `diff-add` | `#FF9C91` / `#7FF2BF`     | `#FFADA6` / `#9FE3B8` | diff lines in code blocks                                                                                 |
 
 Checked contrast (WCAG): dark ink on fog 16.3, muted on surface 5.7, coral on surface 6.6, amber on fog
 10.4; light muted on fog 5.6, `accent-text` on fog 5.1, coral on fog 4.8, coral on coral-bg 4.7. A

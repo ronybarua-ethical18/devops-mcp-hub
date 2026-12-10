@@ -1,36 +1,40 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+<!-- How to run the hub dashboard (apps/web), what each route shows, and where its data comes from.
+     Read this before changing a screen: screens never touch mock data or the hub API directly. -->
 
-## Getting Started
+# DevOps MCP Hub: dashboard
 
-First, run the development server:
+The hub's web app: sign-in pages, Overview, Connections, Assistant, Activity, Approvals and Tool
+settings, in the "aurora" look (dark by default, light available). Ported from the frozen prototype in
+`docs/reference/ui-prototype`; design rules are in `.claude/skills/hub-frontend/SKILL.md`.
+
+## Run it
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+pnpm --filter @hub/web dev        # http://localhost:3000
+pnpm --filter @hub/web test       # Vitest: tokens, contrast, data layer, actions, routes
+pnpm --filter @hub/web typecheck
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Where data comes from
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- **Reads:** only through the async functions in `lib/data/` (`getOverview()`, `listToolCalls()`,
+  `getTrace(id)`, …). They return the display-ready types in `lib/types.ts`.
+- **Writes:** only through the server actions in `lib/actions/` (`approveProposal`, `saveReleaseRule`,
+  `testAndSaveConnection`, `createWorkspace`, `askAssistant`, …). Each returns a message to show.
+- Today both are **mock**: reads come from `lib/data/mock.ts`, and actions check their input but save
+  nothing ("Demo only: nothing was saved."). Pasted tokens are dropped unread. Later parts of Phase 7
+  replace the function bodies with the hub's API; screens don't change.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Routes
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| Route                                           | What it shows                                           |
+| ----------------------------------------------- | ------------------------------------------------------- |
+| `/`                                             | Landing page                                            |
+| `/signin`, `/welcome`                           | Sign-in, first sign-in (name the workspace)             |
+| `/signed-out`, `/session-expired`, `/no-access` | Account states                                          |
+| `/overview`                                     | Latest deploy, errors, connections, investigations      |
+| `/connections`, `/connections/[provider]`       | Connections and the GitHub/Vercel/Sentry/Postgres forms |
+| `/assistant` (`?state=empty\|working\|error`)   | Ask about production; mock states in development        |
+| `/activity` (`?trace=<id>`)                     | Tool calls and the chosen trace                         |
+| `/approvals`                                    | Pending approvals, re-sign-in dialog, history           |
+| `/tool-settings`                                | Tools on/off and limits                                 |
