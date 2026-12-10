@@ -3,7 +3,9 @@
 
 # UI prototype redesign: aurora look, dark by default
 
-Date: 2026-12-10 · Status: draft, awaiting approval · Related: issue #7 (Phase 7 dashboard), `.claude/skills/hub-frontend/SKILL.md`
+Date: 2026-12-10 · Status: approved; mockups approved and extended with sign-in, connect and state screens (2026-12-10) · Related: issue #7 (Phase 7 dashboard), `.claude/skills/hub-frontend/SKILL.md`
+
+**Mockups:** the design canvas "DevOps MCP Hub: aurora redesign mockups" (https://claude.ai/artifact/KbgKfEJPhmmnT1ZCWkTrSv) shows every screen below in both themes. Where this document and the canvas disagree, this document wins; tell the owner.
 
 ## Intent
 
@@ -19,6 +21,10 @@ The redesign has to happen before Phase 7 ports the screens, so `apps/web` is bu
 
 - All 7 screens (landing, Overview, Connections, Assistant, Activity, Approvals, Tool settings) restyled
   in the aurora look, keeping their layout, content and behaviour.
+- The screens Phase 7 needs that the old prototype lacked, added in the same look (see "Additional
+  screens"): sign-in, first sign-in, account states, the high-risk re-sign-in dialog, the connect forms
+  with the Sentry release rule, the Assistant's empty/working/error states, and a result-size column on
+  Activity.
 - A dark theme (default) and a light theme, switchable from the UI, remembered per browser, with no
   flash of the wrong theme on load.
 - Every text/background pair meets WCAG AA (4.5:1 for body text, 3:1 for large text and UI outlines) in
@@ -27,7 +33,12 @@ The redesign has to happen before Phase 7 ports the screens, so `apps/web` is bu
 
 ## Non-goals
 
-- No new screens, no layout changes (except the narrow-screen theme toggle below), no new data in `lib/types.ts` or `lib/mock-data.ts`.
+- No layout changes to the 7 existing screens (except the narrow-screen theme toggle below). Data changes
+  only as listed under "Additional screens → Data".
+- No real sign-in in the prototype: the auth screens are static pages joined by links. Real Auth0 sessions
+  are Phase 7 work in `apps/web`.
+- Not in this work (later phases): empty states for Approvals and Activity, workspace members and
+  invites, the project switcher dropdown, a 404 page.
 - No aurora hero image or animated background on the landing page (possible later, see Approaches).
 - No "follow the system setting" option; dark is the default whatever the OS says.
 - No changes to `apps/web` in this work; Phase 7 ports the result.
@@ -71,14 +82,18 @@ The redesign has to happen before Phase 7 ports the screens, so `apps/web` is bu
 
 ## Decisions made with the owner
 
-| Topic             | Decision                                                                                                 |
-| ----------------- | -------------------------------------------------------------------------------------------------------- |
-| Depth             | Full new feel: same layout, plus glass panels, aurora glow on key elements, big bold headings            |
-| Attention colours | Amber stays for "waiting for a person"; coral (with glow) replaces red for blocked, failed and high risk |
-| Typeface          | Heavy grotesk for headings; IBM Plex Sans for body; IBM Plex Mono kept for machine data                  |
-| Location          | Replace `docs/reference/ui-prototype` in place; git keeps the old look                                   |
-| Themes            | Dark default, light available, toggle in the UI                                                          |
-| Effects           | CSS only; no animation library; Aceternity as inspiration only                                           |
+| Topic             | Decision                                                                                                  |
+| ----------------- | --------------------------------------------------------------------------------------------------------- |
+| Depth             | Full new feel: same layout, plus glass panels, aurora glow on key elements, big bold headings             |
+| Attention colours | Amber stays for "waiting for a person"; coral (with glow) replaces red for blocked, failed and high risk  |
+| Typeface          | Heavy grotesk for headings; IBM Plex Sans for body; IBM Plex Mono kept for machine data                   |
+| Location          | Replace `docs/reference/ui-prototype` in place; git keeps the old look                                    |
+| Themes            | Dark default, light available, toggle in the UI                                                           |
+| Effects           | CSS only; no animation library; Aceternity as inspiration only                                            |
+| Look sign-off     | Owner approved the mockup canvas, including Inter Tight headings, so the Overview stop is dropped         |
+| Demo failure      | Sentry shows as failing on Connections ("Last test failed" + coral box), to give the error style a home   |
+| Sign-in           | Auth0's hosted login page does the password/Google/GitHub form; the hub only has a "Continue" page        |
+| Extra screens     | Sign-in, first sign-in, account states, re-sign-in dialog, connect forms + release rule, Assistant states |
 
 ## Design
 
@@ -182,7 +197,7 @@ Glows are `box-shadow` tokens that differ per theme (strong in dark, faint in li
 - **Badges:** pill. Neutral = `rail`/`ink-soft`; waiting = `wait-bg`/`wait`; blocked = `block-bg`/`block`.
   A small leading dot (like the reference's "• AURORA SEASON") in the tone colour.
 - **Sidebar:** `rail` at about 80% with glass blur; active item = `accent-tint` background, `accent-text`
-  text, a 2px `accent` bar on the left with a faint green glow. Theme toggle (sun/moon icon button, with
+  text, a 2px `accent-line` bar on the left, no glow. Theme toggle (sun/moon icon button, with
   an accessible name "Switch to light theme" / "Switch to dark theme") sits in the footer next to the user.
   Under `md` that footer is hidden, so the same toggle also appears in the top bar, next to the project
   switcher (shown only under `md`). This is the one small layout addition the redesign makes.
@@ -214,17 +229,52 @@ Glows are `box-shadow` tokens that differ per theme (strong in dark, faint in li
 Colour, shadow and opacity transitions only (150–200ms). No moving backgrounds. Under
 `prefers-reduced-motion: reduce`, transitions are turned off.
 
+### Additional screens
+
+Same tokens, glass, glow and type rules as above. Screens without the app sidebar (sign-in, first
+sign-in, account states) use the landing page's header: logo left, theme toggle right.
+
+| Route (prototype)         | What it shows                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/signin`                 | Two columns: the hub's heading and three guarantees on the left; a glass card on the right with "Sign in", one primary "Continue to sign in" (to Auth0), "the hub never sees your password", and a note that AI clients sign in through the MCP link. The landing header gains a secondary "Sign in" button.                                                                                                                      |
+| `/welcome`                | First sign-in, "Step 1 of 2": workspace name input (pre-filled from the account), a live Workspace ID preview in mono (lower case, runs of other characters become `-`, max 40), "Create workspace". Empty ID → coral message and disabled button. Below: the three next steps (GitHub App, tokens, AI client).                                                                                                                   |
+| `/signed-out`             | Neutral card: "You're signed out." AI clients keep working. "Sign in again", "Back to home".                                                                                                                                                                                                                                                                                                                                      |
+| `/session-expired`        | Amber card (`wait-border`): "Please sign in again", nothing was sent, and the page you'll return to.                                                                                                                                                                                                                                                                                                                              |
+| `/no-access`              | Coral card with glow: signed in as an account that isn't a member; a reference trace ID; "Use another account", "Create my own workspace".                                                                                                                                                                                                                                                                                        |
+| `/approvals` (dialog)     | High-risk "Sign in again to approve" opens a modal over Approvals (`role="dialog"`, coral border and glow, page behind dimmed and blurred): "Confirm it's you", a summary list (action, title, expiry, trace), "Cancel" and "Continue to sign in". After return: "Approved." with a link back.                                                                                                                                    |
+| `/connections/[provider]` | Opened by "Install", "Manage" and "Replace token". Provider tabs: GitHub, Vercel, Sentry, PostgreSQL. Token inputs are `type="password"`, never pre-filled.                                                                                                                                                                                                                                                                       |
+| ↳ GitHub                  | Step 1 "Install on GitHub" (link valid 10 minutes, once). Step 2 after return: "Checking the installation…", "GitHub connected" (account, repo count, who linked it), or coral "You can't link this installation" (not your installation, or linked to another workspace; nothing saved). Closes threat-model row 5.                                                                                                              |
+| ↳ Vercel                  | Access token, team ID (optional), projects (comma-separated, up to 50), "Test and save", result line.                                                                                                                                                                                                                                                                                                                             |
+| ↳ Sentry                  | Auth token, region (US/EU), organization, projects, "Test and save"; next to it **"How your releases are named"**: radio for "the release is the commit SHA", "text before the SHA" (input, default `<project>@`) or "a pattern" (input, must contain `{sha}` once; `{project}` optional), with a live preview of the release the hub will search for commit `a1b2c3d`, a coral message when `{sha}` is missing, and "Save rule". |
+| ↳ PostgreSQL              | Host, port, database, read-only role, password, schemas; "TLS is always required. Private and internal network addresses are refused." Test results list, with a coral row when the role can write ("Nothing was saved").                                                                                                                                                                                                         |
+| `/assistant` (states)     | Empty: centred heading, one line on what the assistant can do, three suggestion cards. Working: tool list with the current call on `accent-tint` and "Running…", the answer streaming with a block caret, "Stop" in the input. Error: coral alert ("model stopped responding", question and tool results kept, nothing changed, trace link), "Try again".                                                                         |
+| `/activity`               | Adds a right-aligned mono **Size** column after Result (`—` for blocked calls). The table takes the full row; the trace panel moves below it.                                                                                                                                                                                                                                                                                     |
+
+**Data** (`lib/types.ts` and `lib/mock-data.ts`):
+
+- `Connection.lastError?: { message: string; at: string; traceId: string }`: hub-written text; Sentry's
+  mock entry gets one ("Sentry rejected the token 4 minutes ago. Nothing was changed. Replace the token to
+  reconnect.") and shows "Last test failed".
+- `ToolCall.size: string` (for example `"6.8 KB"`, `"—"`).
+- `type ReleaseRule = { kind: "sha" } | { kind: "prefix"; prefix: string } | { kind: "pattern"; pattern: string }`,
+  with a pure `releaseNameFor(rule, sha, project)` helper used by the preview; Sentry's mock connection
+  carries `releaseRule`.
+- Assistant view state (`"empty" | "working" | "error"`) is page state, not data.
+
 ### Order of work
 
 1. Tokens, glass/glow utilities, fonts, theme script and toggle, sidebar shell, `Panel`, `PageHeader`,
-   `Badge`, buttons, then the **Overview** screen. Stop and let the owner react in the browser.
-2. The other app screens: Connections, Assistant, Activity, Approvals, Tool settings.
-3. The landing page.
-4. Update the prototype `README.md` design rules and the `hub-frontend` skill: dark default and both
+   `Badge`, buttons, then the **Overview** screen. (No stop: the owner approved the look on the canvas.)
+2. The other app screens: Connections, Assistant, Activity, Approvals, Tool settings, including the
+   Sentry failure, the Size column and the Assistant states.
+3. The landing page, with the "Sign in" button.
+4. The additional screens: sign-in, first sign-in, account states, the re-sign-in dialog, the connect
+   forms with the release rule.
+5. Update the prototype `README.md` design rules (and its route table) and the `hub-frontend` skill: dark default and both
    themes, new tokens (`on-accent`, `accent-text`, `accent-line`, `block-border`), glass and glow rules, display font,
    coral instead of red; remove "light mode only" and the ban on glow. Update the shadcn mapping table
    (`text-primary-foreground` → `text-on-accent`, links → `text-accent-text`).
-5. `npm run typecheck` in the prototype; check both themes on every screen at desktop and narrow width.
+6. `npm run typecheck` in the prototype; check both themes on every screen at desktop and narrow width.
 
 ## Calls Claude made (owner to check)
 
@@ -234,12 +284,15 @@ Colour, shadow and opacity transitions only (150–200ms). No moving backgrounds
 - Coral glow only on the high-risk approval card and the Overview errors card; amber glow only on the
   Overview approvals banner and the sidebar count; coral wins over amber.
 - Theme toggle in the sidebar footer, plus the top bar on narrow screens and the landing nav.
-- Inter Tight for headings (owner reacts after Overview).
+- Inter Tight for headings (confirmed by the owner on the mockups).
+- Auth routes split into `/signin`, `/welcome`, `/signed-out`, `/session-expired`, `/no-access`; connect
+  forms at `/connections/[provider]`; the re-sign-in step is a dialog, not a page.
+- Release rule default for "text before the SHA" is `<project>@`; patterns use `{sha}` and `{project}`.
+- Session expired is amber (it waits for you), no access is coral; the first-sign-in Workspace ID rule.
 - Code blocks stay dark in both themes.
 
 ## Left to the builder
 
 - Exact gradient positions and blur amounts for the page background and glass, within the limits above.
-- Inter Tight vs Space Grotesk after seeing Overview (owner reacts at step 1).
 - Small spacing and radius adjustments needed for the bigger headings and pill buttons.
 - Which existing icons need a sun/moon pair (add to `components/icons.tsx`; no icon library).
