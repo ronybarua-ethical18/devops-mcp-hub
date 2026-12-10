@@ -22,7 +22,9 @@ distinctive fonts, bold palettes, gradients, textures or showy motion.
    `ButtonLink`, `TraceTimeline`, `ApprovalCard`, `ActivityTable`, `CopyButton`, `ToolToggle`, `Sidebar`).
    Port them into `apps/web/components/` and reuse them. Don't rebuild a near-copy.
 3. **`lib/types.ts`** in the prototype: the data shapes the screens expect. Keep them when the real API
-   replaces `mock-data.ts`.
+   replaces `mock-data.ts`. Adding a field the real data needs is fine; renaming or reshaping an existing
+   one is a design change to raise first. (Where the data comes from is the phase plan's job, not this
+   skill's.)
 4. **shadcn/ui** only for primitives the prototype doesn't have (dialog, dropdown, popover, tabs, tooltip,
    form fields). See below.
 5. **`apps/web/AGENTS.md`**: always applies. Next.js here is newer than your training data. Read the
@@ -43,19 +45,32 @@ a component.
 adds `muted-foreground`. Here `accent` is the teal action colour and `muted` is secondary text, so those
 classes paint the wrong colour. After every `shadcn add`, edit the new component (it's our code now):
 
-| shadcn class | Hub class |
-| --- | --- |
-| `bg-primary`, `text-primary-foreground` | `bg-accent`, `text-white` |
-| `bg-accent` (hover), `hover:bg-accent` | `bg-rail`, `hover:bg-rail` |
-| `bg-muted` | `bg-fog` (or `bg-rail` inside a surface) |
-| `text-muted-foreground` | `text-muted` |
-| `border`, `border-input` | `border-line`, `border-control` |
-| `bg-destructive` | `bg-block-bg text-block` (a danger action is outlined, see `buttonStyles.danger`) |
-| `ring-ring` | the global `:focus-visible` outline; don't add another ring |
-| `bg-background`, `bg-card`, `bg-popover` | `bg-fog` (page), `bg-surface` (cards, popovers) |
+| shadcn class                             | Hub class                                                                         |
+| ---------------------------------------- | --------------------------------------------------------------------------------- |
+| `bg-primary`, `text-primary-foreground`  | `bg-accent`, `text-white`                                                         |
+| `bg-accent` (hover), `hover:bg-accent`   | `bg-rail`, `hover:bg-rail`                                                        |
+| `bg-muted`                               | `bg-fog` (or `bg-rail` inside a surface)                                          |
+| `text-muted-foreground`                  | `text-muted`                                                                      |
+| `border`, `border-input`                 | `border-line`, `border-control`                                                   |
+| `bg-destructive`                         | `bg-block-bg text-block` (a danger action is outlined, see `buttonStyles.danger`) |
+| `ring-ring`                              | the global `:focus-visible` outline; don't add another ring                       |
+| `bg-background`, `bg-card`, `bg-popover` | `bg-fog` (page), `bg-surface` (cards, popovers)                                   |
 
-Don't add shadcn's `:root` semantic variables or `@theme inline` colour mapping; the hub tokens are the
-only palette. Fonts stay as in the prototype's `@theme inline`.
+Also: overlay `bg-black/50` → `bg-ink/40`; drop enter/exit animations (`animate-in`, `fade-*`, `zoom-*`);
+drop `ring-offset-background` and `opacity-70` on close buttons; icon-only buttons grow to `size-11`;
+radius and padding follow `Panel` (`rounded-[10px]`, `p-5`).
+
+Don't add shadcn's `:root` semantic variables, `@theme inline` colour mapping, `@custom-variant dark` or
+`tw-animate-css`; the hub tokens are the only palette. **`shadcn init` rewrites `globals.css` with all of
+those: restore the prototype version afterwards** and check the diff. Fonts stay as in the prototype's
+`@theme inline`.
+
+Icons: use the prototype's `components/icons.tsx` first. `lucide-react` (shadcn's default) is fine for an
+icon it doesn't have, at 16–20px. Don't add a third icon set.
+
+If `cn()` (tailwind-merge) drops a hub colour class next to a size class (for example `text-muted` with
+`text-sm`), teach it the hub colours with `extendTailwindMerge` in `lib/utils.ts`; don't work around it
+per component.
 
 ## Rules that carry meaning
 
@@ -75,7 +90,8 @@ only palette. Fonts stay as in the prototype's `@theme inline`.
   and `autoComplete="off"`; they post straight to the server and are never kept in state, echoed, shown
   masked, or logged. After saving, show only what the hub returns (status, scopes, last test).
 - **Show the hub's fixed error text**, not the provider's raw reply. The server already turns provider
-  errors into fixed hub messages; don't undo that on the client.
+  errors into fixed hub messages; don't undo that on the client. Hub-written text gets no
+  `UntrustedChip`; the chip marks only text a provider or the model wrote.
 - **Every trace ID links to Activity** (`/activity?trace=<id>`), in mono.
 
 ## Layout and sizes
@@ -90,7 +106,8 @@ only palette. Fonts stay as in the prototype's `@theme inline`.
 
 ## Craft checklist (where frontend-design helps)
 
-- Every state: loading, empty, error, disabled with a reason, very long text (log lines, SHAs, URLs:
+- Every state: loading, empty, error, disabled with a reason (`disabled:opacity-60
+disabled:cursor-not-allowed`, and the reason as visible text nearby, not only a `title`), very long text (log lines, SHAs, URLs:
   `break-all` in mono), many rows, a narrow screen (the sidebar becomes a top bar under `md`).
 - Copy: short, sentence case, buttons say what they do ("Connect Vercel", "Approve and create issue"),
   and errors say what failed and whether anything was saved or sent.
