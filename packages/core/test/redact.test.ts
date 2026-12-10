@@ -71,6 +71,42 @@ describe("redactSecrets", () => {
     expect(out.count).toBe(1);
   });
 
+  it("redacts a value named like a key, including 64 hex characters that the entropy pass keeps", () => {
+    const hex64 = "3f9a1c7e5b2d8f4a".repeat(4);
+    const text = [
+      `ENCRYPTION_KEY=${hex64}`,
+      `master-key: ${hex64}`,
+      `"SIGNING_KEY": "${hex64}"`,
+    ].join("\n");
+    const out = redactSecrets(text);
+    expect(out.text).not.toContain(hex64);
+    expect(out.text).toBe(
+      [
+        "ENCRYPTION_KEY=[REDACTED:secret_value]",
+        "master-key: [REDACTED:secret_value]",
+        '"SIGNING_KEY": "[REDACTED:secret_value]"',
+      ].join("\n"),
+    );
+    expect(out.count).toBe(3);
+  });
+
+  it("redacts the value after a secret-named CLI flag separated by spaces", () => {
+    const out = redactSecrets(
+      "mysql --password hunter2abc --host db\nvercel --token  Ab12cd34 deploy",
+    );
+    expect(out.text).toBe(
+      "mysql --password [REDACTED:secret_value] --host db\nvercel --token  [REDACTED:secret_value] deploy",
+    );
+    expect(out.count).toBe(2);
+  });
+
+  it("keeps the next flag after a secret-named flag with no value, and plain words before a space", () => {
+    const text = "run --password --host db\nusing token cache from previous build";
+    const out = redactSecrets(text);
+    expect(out.text).toBe(text);
+    expect(out.count).toBe(0);
+  });
+
   it("keeps lookalikes", () => {
     const integrity =
       "sha512-" + "Ab1/Cd2+Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1/Wx2Yz3Ab4Cd5Ef6Gh7Ij8Kl9Mn0Op==";
@@ -298,6 +334,8 @@ describe("redactSecrets", () => {
     ["assignment names", rep("a=")],
     ["assignment long name", "a".repeat(MB2) + "="],
     ["assignment escaped", rep('\\"a\\":\\"')],
+    ["spaced words", rep("word ")],
+    ["spaced secret flags", rep("--token ")],
     ["entropy random run", rep("Zk3Qp9Xv2Lm8Ty5Bn7Wc4Rh6Jd1Fs0Ga")],
     ["entropy integrity", rep("sha512-")],
     ["entropy name=value", rep("NAME=")],

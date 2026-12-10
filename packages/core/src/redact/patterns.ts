@@ -63,17 +63,22 @@ export const KNOWN_PATTERNS: readonly KnownPattern[] = [
   },
 ];
 
-/** Names whose value is a secret. */
+/**
+ * Names whose value is a secret. "_KEY"/"-KEY" at the end catches ENCRYPTION_KEY, MASTER_KEY and
+ * the like: their values are often 64 hex characters, which the entropy pass cannot tell from a
+ * SHA-256 digest. A bare "key" is not enough on its own ("cache key: ..." is common build output).
+ */
 export const SECRET_NAME =
-  /(SECRET|TOKEN|PASSWORD|PASSWD|API[_-]?KEY|PRIVATE|CREDENTIAL|DATABASE_URL|_DSN)/i;
+  /(SECRET|TOKEN|PASSWORD|PASSWD|API[_-]?KEY|[_-]KEY$|PRIVATE|CREDENTIAL|DATABASE_URL|_DSN)/i;
 
 /**
  * The start of an assignment: NAME followed by a separator ("=", ":", with optional quotes and
- * escaping backslashes around the name, e.g. "NAME": or \\\"NAME\\\":). Group 1 is the name, group 2 the
- * separator. The value is scanned by hand in scan.ts, because a regex over a huge value would
- * recurse. The lookbehind starts a match only at the beginning of a name, which keeps it linear.
+ * escaping backslashes around the name, e.g. "NAME": or \\\"NAME\\\":), or by spaces alone, which
+ * scan.ts accepts only for a "--flag". Group 1 is the name, group 2 the separator. The value is
+ * scanned by hand in scan.ts, because a regex over a huge value would recurse. The lookbehind
+ * starts a match only at the beginning of a name, which keeps it linear.
  */
-export const ASSIGNMENT_HEAD = /(?<![\w-])([\w-]+)(\\*["']?[ \t]*[=:][ \t]*)/g;
+export const ASSIGNMENT_HEAD = /(?<![\w-])([\w-]+)(\\*["']?[ \t]*[=:][ \t]*|[ \t]+)/g;
 
 /** Subresource Integrity strings (they may contain "/"); the entropy scan keeps them whole. */
 export const INTEGRITY_PREFIX = /^sha(?:1|256|384|512)-/;

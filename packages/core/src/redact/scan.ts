@@ -49,8 +49,12 @@ export function redactAssignments(text: string, onReplace: () => void): string {
   let m: RegExpExecArray | null;
   while ((m = head.exec(text)) !== null) {
     const name = m[1] ?? "";
-    if (!SECRET_NAME.test(name)) continue;
     const sepEnd = m.index + m[0].length;
+    // Spaces alone separate a value only after a CLI flag ("--password hunter2"), and the value
+    // is never the next flag ("--password --host").
+    const spaced = !/[=:]/.test(m[2] ?? "");
+    if (spaced && (!name.startsWith("--") || text[sepEnd] === "-")) continue;
+    if (!SECRET_NAME.test(name)) continue;
 
     let p = sepEnd;
     while (p < n && text.charCodeAt(p) === 92) p++;

@@ -258,6 +258,7 @@ export function createVercelReadService(deps: VercelReadDeps): VercelReadService
         if (deployment === "refused") refused += 1;
         continue;
       }
+      // Same deployment whichever token reads it: with no project it can never be on the allowlist.
       if (deployment.projectId === null) throw notFound();
       const found = await connections.findRepo("vercel", deployment.projectId);
       if (found === null || found.externalRef !== deployment.projectId) throw notFound();
