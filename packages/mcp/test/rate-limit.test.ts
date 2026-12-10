@@ -11,6 +11,7 @@ import { getCommitTool } from "../src/tools/get-commit.js";
 import { whoamiTool } from "../src/tools/whoami.js";
 import { connect } from "./helpers/connect.js";
 import { fakeGithub, GITHUB, serveTools, textOf } from "./helpers/fake-github.js";
+import { fakeSentry } from "./helpers/fake-sentry.js";
 import { fakeVercel } from "./helpers/fake-vercel.js";
 
 const detail: CommitDetail = {
@@ -70,6 +71,7 @@ describe("per-tool rate limit", () => {
         auth: { orgId, userId: "u" },
         github: fakeGithub(),
         vercel: fakeVercel(),
+        sentry: fakeSentry(),
       };
       const definitions = checkDefinitions({ tools: [whoamiTool] });
       const rateLimit = { limiter, scope: orgId };

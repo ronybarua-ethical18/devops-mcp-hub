@@ -1,9 +1,12 @@
-// Pure secret redactor: replaces tokens, secret-named values and random-looking strings with [REDACTED:<kind>].
-// Runs over every build-log line before it goes to an AI model; synchronous, linear-time, idempotent, never throws.
+// Pure redactors: secrets (tokens, secret-named values, random-looking strings) and personal data become [REDACTED:<kind>].
+// redactSecrets runs over build-log lines; scrubText (secrets, then personal data) over Sentry text. Linear-time, never throw.
 
 import { redactPrivateKeys } from "./pem.js";
 import { KNOWN_PATTERNS } from "./patterns.js";
+import { redactPii } from "./pii.js";
 import { redactAssignments, redactEntropyRuns } from "./scan.js";
+
+export { redactPii };
 
 export interface Redaction {
   /** The input with every secret replaced. */
@@ -45,4 +48,11 @@ function redact(text: string): Redaction {
   out = redactEntropyRuns(out, bump);
 
   return { text: out, count };
+}
+
+/** redactSecrets, then redactPii; `count` is the sum. The one function Sentry text goes through. */
+export function scrubText(text: string): Redaction {
+  const secrets = redactSecrets(text);
+  const pii = redactPii(secrets.text);
+  return { text: pii.text, count: secrets.count + pii.count };
 }

@@ -288,11 +288,12 @@ describe("vercel tools", () => {
 });
 
 describe("vercel resources", () => {
-  it("hubResources lists the commit and both Vercel resources", () => {
+  it("hubResources lists the commit, both Vercel resources and the Sentry issue", () => {
     expect(hubResources.map((r) => r.name)).toEqual([
       "github_commit",
       "vercel_deployment",
       "vercel_build_log",
+      "sentry_issue",
     ]);
   });
 

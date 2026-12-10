@@ -51,7 +51,13 @@ export async function serveVercel(
     listPullRequests: notStubbed(),
     getCommit: notStubbed(),
   };
-  const context: ToolContext = { auth: { orgId: "org_1", userId: "user_1" }, github, vercel };
+  const sentry = { listProjects: notStubbed(), listIssues: notStubbed(), getIssue: notStubbed() };
+  const context: ToolContext = {
+    auth: { orgId: "org_1", userId: "user_1" },
+    github,
+    vercel,
+    sentry,
+  };
   const definitions = checkDefinitions({ tools, resources: options.resources ?? [] });
   const connected = await connect(() =>
     createHubServer({

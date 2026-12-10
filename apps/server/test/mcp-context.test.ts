@@ -1,9 +1,9 @@
 // Tests for the /mcp caller, per-request tool context and visible-provider lookup: without a GitHub App GitHub answers
-// "not connected", Vercel is a real per-request service (fake Vercel, fake repos), and an org sees only connected, reachable providers.
+// "not connected", Vercel and Sentry are real per-request services (fakes, no network), and an org sees only connected, reachable providers.
 
-import { createRateLimiter, GithubReadError, VercelReadError } from "@hub/core";
+import { createRateLimiter, GithubReadError, SentryReadError, VercelReadError } from "@hub/core";
 import type { ActiveIntegration, ProviderName } from "@hub/db";
-import { createVercelClient } from "@hub/integrations";
+import { createSentryClient, createVercelClient } from "@hub/integrations";
 import { checkDefinitions, hubResources, hubTools } from "@hub/mcp";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { HttpResponse, http } from "msw";
@@ -16,6 +16,7 @@ import {
   unconfiguredGithub,
 } from "../src/mcp/context.js";
 import { serveHubStdio } from "../src/mcp/stdio.js";
+import { fakeSentryRepos, SENTRY_DE, SENTRY_US } from "./support/sentry.js";
 import { API, fakeVercelRepos, PROJECT_ID, TOKEN, vercelServer } from "./support/vercel.js";
 
 const caller = { orgId: "11111111-1111-4111-8111-111111111111", userId: "user_1" };
@@ -48,14 +49,18 @@ describe("unconfiguredGithub", () => {
 });
 
 const vercelClient = () => createVercelClient({ baseUrl: API });
+const sentryClient = () => createSentryClient({ baseUrls: { us: SENTRY_US, de: SENTRY_DE } });
 
 describe("createContextFactory", () => {
   it("without a GitHub client uses the unconfigured GitHub service and the caller's org repos", () => {
     const repos = fakeVercelRepos();
     const reposFor = vi.fn((_orgId: string) => repos);
-    const context = createContextFactory({ reposFor, github: undefined, vercel: vercelClient() })(
-      caller,
-    );
+    const context = createContextFactory({
+      reposFor,
+      github: undefined,
+      vercel: vercelClient(),
+      sentry: sentryClient(),
+    })(caller);
     expect(context.github).toBe(unconfiguredGithub);
     expect(context.auth).toEqual(caller);
     expect(reposFor).toHaveBeenCalledWith(caller.orgId);
@@ -67,6 +72,7 @@ describe("createContextFactory", () => {
       reposFor: () => repos,
       github: undefined,
       vercel: vercelClient(),
+      sentry: sentryClient(),
     })(caller);
     const error: unknown = await context.vercel.listProjects({}).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(VercelReadError);
@@ -80,6 +86,7 @@ describe("createContextFactory", () => {
       reposFor: () => repos,
       github: undefined,
       vercel: vercelClient(),
+      sentry: sentryClient(),
     })(caller);
     await expect(context.vercel.listProjects({})).resolves.toEqual({
       items: [{ projectId: PROJECT_ID, name: "web" }],
@@ -98,6 +105,7 @@ describe("createContextFactory", () => {
       reposFor: () => repos,
       github: undefined,
       vercel: vercelClient(),
+      sentry: sentryClient(),
     });
     await contextFor(caller).vercel.listDeployments({ project: PROJECT_ID });
     // Over stdio one context serves the whole session: its calls must not share a trace id.
@@ -119,9 +127,9 @@ describe("Vercel visibility", () => {
       providers.map((provider, i) => ({ id: `i${i}`, provider, externalAccountId: null })),
   });
 
-  it("Vercel is reachable with or without a GitHub App; GitHub only with one", () => {
-    expect(reachableProviders(false)).toEqual(new Set(["vercel"]));
-    expect(reachableProviders(true)).toEqual(new Set(["github", "vercel"]));
+  it("Vercel and Sentry are reachable with or without a GitHub App; GitHub only with one", () => {
+    expect(reachableProviders(false)).toEqual(new Set(["sentry", "vercel"]));
+    expect(reachableProviders(true)).toEqual(new Set(["github", "sentry", "vercel"]));
   });
 
   async function toolNames(providers: ProviderName[]): Promise<string[]> {
@@ -137,6 +145,7 @@ describe("Vercel visibility", () => {
         reposFor: () => fakeVercelRepos(),
         github: undefined,
         vercel: vercelClient(),
+        sentry: sentryClient(),
       }),
       providersFor,
       limiter: createRateLimiter({ limit: 1000, windowMs: 60_000 }),
@@ -171,6 +180,72 @@ describe("Vercel visibility", () => {
     // GitHub is connected-but-unreachable here (no GitHub App): its tools stay hidden.
     expect((await toolNames(["github", "vercel"])).some((n) => n.startsWith("github_"))).toBe(
       false,
+    );
+  });
+});
+
+describe("Sentry in the context", () => {
+  it("builds a real Sentry service: an org without Sentry gets not_connected, with no reveal", async () => {
+    const repos = fakeSentryRepos({ connected: false });
+    const context = createContextFactory({
+      reposFor: () => repos,
+      github: undefined,
+      vercel: vercelClient(),
+      sentry: sentryClient(),
+    })(caller);
+    const error: unknown = await context.sentry.listProjects({}).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SentryReadError);
+    expect((error as SentryReadError).kind).toBe("not_connected");
+    expect(repos.credentials.reveal).not.toHaveBeenCalled();
+  });
+
+  it("context: org without Sentry → sentry_* hidden; with it → shown", async () => {
+    const providersFor = createProvidersLookup({
+      integrationsFor: () => ({
+        listActive: async (): Promise<ActiveIntegration[]> => [],
+      }),
+      reachable: reachableProviders(false),
+    });
+    const withSentry = createProvidersLookup({
+      integrationsFor: () => ({
+        listActive: async (): Promise<ActiveIntegration[]> => [
+          { id: "si1", provider: "sentry", externalAccountId: "de:acme" },
+        ],
+      }),
+      reachable: reachableProviders(false),
+    });
+    async function names(lookup: typeof providersFor): Promise<string[]> {
+      const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+      const handle = serveHubStdio({
+        definitions: checkDefinitions({ tools: hubTools, resources: hubResources }),
+        caller,
+        contextFor: createContextFactory({
+          reposFor: () => fakeSentryRepos(),
+          github: undefined,
+          vercel: vercelClient(),
+          sentry: sentryClient(),
+        }),
+        providersFor: lookup,
+        limiter: createRateLimiter({ limit: 1000, windowMs: 60_000 }),
+        logError: vi.fn(),
+        logRejected: vi.fn(),
+        transport: serverSide,
+      });
+      const client = new Client(
+        { name: "context-test", version: "0.0.1" },
+        { versionNegotiation: { mode: { pin: "2026-07-28" } } },
+      );
+      try {
+        await client.connect(clientSide);
+        return (await client.listTools()).tools.map((t) => t.name);
+      } finally {
+        await client.close();
+        await handle.close();
+      }
+    }
+    expect((await names(providersFor)).some((n) => n.startsWith("sentry_"))).toBe(false);
+    expect(await names(withSentry)).toEqual(
+      expect.arrayContaining(["sentry_get_issue", "sentry_list_issues", "sentry_list_projects"]),
     );
   });
 });

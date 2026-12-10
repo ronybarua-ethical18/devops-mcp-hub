@@ -626,6 +626,135 @@ describe.skipIf(!url)("vercel connection save against Postgres", () => {
   );
 });
 
+describe.skipIf(!url)("sentry connection save against Postgres", () => {
+  const prisma = createPrisma(url ?? "");
+  const run = randomUUID().slice(0, 8);
+  const ids = { orgA: "", orgB: "" };
+  const deps = { master };
+  const token1 = `stok-first-${run}`;
+  const token2 = `stok-second-${run}`;
+  const audit = { actorId: "user-1", traceId: `strace-${run}` };
+  let integrationId = "";
+
+  beforeAll(async () => {
+    const orgA = await prisma.organization.create({ data: { name: "A", slug: `sa-${run}` } });
+    const orgB = await prisma.organization.create({ data: { name: "B", slug: `sb-${run}` } });
+    Object.assign(ids, { orgA: orgA.id, orgB: orgB.id });
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+  });
+
+  it(
+    "save creates integration, sealed credential, projects and connections",
+    async () => {
+      const result = await forOrg(prisma, ids.orgA, deps).sentryConnects.save({
+        region: "de",
+        org: "acme",
+        token: token1,
+        scopes: [],
+        projects: [
+          { id: "101", slug: "web" },
+          { id: "102", slug: "api" },
+        ],
+        audit,
+      });
+      integrationId = result.integrationId;
+      expect([result.added, result.removed]).toEqual([2, 0]);
+      const integration = await prisma.integration.findUniqueOrThrow({
+        where: { id: integrationId },
+      });
+      expect([integration.provider, integration.externalAccountId, integration.status]).toEqual([
+        "sentry",
+        "de:acme",
+        "active",
+      ]);
+      const repos = forOrg(prisma, ids.orgA, deps);
+      const credentialId = await repos.credentials.latestFor(integrationId);
+      expect(await repos.credentials.reveal(credentialId ?? "", audit)).toBe(token1);
+      const page = await repos.connections.list("sentry", { limit: 10 });
+      expect(page.items.map((c) => [c.externalRef, c.projectName])).toEqual([
+        ["101", "web"],
+        ["102", "api"],
+      ]);
+    },
+    SLOW_TEST_MS,
+  );
+
+  it(
+    "reconnect replaces the credential and drops removed projects",
+    async () => {
+      const result = await forOrg(prisma, ids.orgA, deps).sentryConnects.save({
+        region: "de",
+        org: "acme",
+        token: token2,
+        scopes: [],
+        projects: [
+          { id: "102", slug: "api" },
+          { id: "103", slug: "docs" },
+        ],
+        audit,
+      });
+      expect(result.integrationId).toBe(integrationId);
+      expect([result.added, result.removed]).toEqual([1, 1]);
+      expect(await prisma.credential.count({ where: { integrationId } })).toBe(1);
+      const connections = await prisma.projectConnection.findMany({
+        where: { integrationId },
+        orderBy: { externalRef: "asc" },
+      });
+      expect(connections.map((c) => c.externalRef)).toEqual(["102", "103"]);
+    },
+    SLOW_TEST_MS,
+  );
+
+  it(
+    "the audit metadata has counts and project ids, never the token",
+    async () => {
+      const entries = await prisma.auditEvent.findMany({
+        where: { orgId: ids.orgA, action: "integration.connect" },
+        orderBy: { createdAt: "asc" },
+      });
+      expect(entries.map((e) => e.target)).toEqual(["sentry:de:acme", "sentry:de:acme"]);
+      expect(entries[1]?.metadata).toEqual({ added: 1, removed: 1, projectIds: ["102", "103"] });
+      const text = JSON.stringify(entries);
+      expect(text).not.toContain(token1);
+      expect(text).not.toContain(token2);
+    },
+    SLOW_TEST_MS,
+  );
+
+  it(
+    "another org cannot see the connection",
+    async () => {
+      const repos = forOrg(prisma, ids.orgB, deps);
+      expect(await repos.integrations.listActive("sentry")).toEqual([]);
+      expect(await repos.credentials.latestFor(integrationId)).toBeNull();
+    },
+    SLOW_TEST_MS,
+  );
+
+  it(
+    "Vercel and Sentry connections of one org don't touch each other",
+    async () => {
+      const repos = forOrg(prisma, ids.orgA, deps);
+      await repos.vercelConnects.save({
+        teamId: null,
+        token: `vtok-${run}`,
+        projects: [{ id: "prj_x", name: "x" }],
+        audit,
+      });
+      const sentry = await repos.connections.list("sentry", { limit: 10 });
+      expect(sentry.items.map((c) => c.externalRef)).toEqual(["102", "103"]);
+      const vercel = await repos.connections.list("vercel", { limit: 10 });
+      expect(vercel.items.map((c) => c.externalRef)).toEqual(["prj_x"]);
+      const credentialId = await repos.credentials.latestFor(integrationId);
+      expect(await repos.credentials.reveal(credentialId ?? "", audit)).toBe(token2);
+    },
+    SLOW_TEST_MS,
+  );
+});
+
 describe.skipIf(!url)("identity lookup against Postgres", () => {
   const prisma = createPrisma(url ?? "");
   const run = randomUUID().slice(0, 8);

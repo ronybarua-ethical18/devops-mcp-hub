@@ -2,6 +2,7 @@
 // tool context, the visible-provider lookup and the rate limiter; plus /mcp's auth gate and the dev-only GitHub and Vercel connect pieces.
 
 import {
+  connectSentry,
   connectVercel,
   createRateLimiter,
   linkGithubInstallation,
@@ -12,6 +13,7 @@ import {
   createGithubApp,
   createGithubClient,
   createInstallationTokenProvider,
+  createSentryClient,
   createVercelClient,
 } from "@hub/integrations";
 import {
@@ -35,6 +37,7 @@ import {
 } from "./mcp/auth.js";
 import { createJwtVerifier } from "./mcp/oauth.js";
 import { createContextFactory, createProvidersLookup } from "./mcp/context.js";
+import type { SentryConnectDeps } from "./sentry/routes.js";
 import type { VercelConnectDeps } from "./vercel/routes.js";
 
 /** How long one fetch of Auth0's signing keys may take before /mcp answers 500 (not 401). */
@@ -67,9 +70,11 @@ export function mcpGateFor(
 /** Per tool, per org, per process. A client in a loop cannot use up the org's shared GitHub or Vercel quota. */
 const RATE_LIMIT = { limit: 60, windowMs: 60_000 };
 
-/** Vercel needs no server config, so it is always reachable; GitHub only with a GitHub App. */
+/** Vercel and Sentry need no server config, so they are always reachable; GitHub only with a GitHub App. */
 export function reachableProviders(githubConfigured: boolean): ReadonlySet<ProviderName> {
-  return new Set<ProviderName>(githubConfigured ? ["github", "vercel"] : ["vercel"]);
+  return new Set<ProviderName>(
+    githubConfigured ? ["github", "sentry", "vercel"] : ["sentry", "vercel"],
+  );
 }
 
 export interface HubDeps {
@@ -81,7 +86,7 @@ export interface HubDeps {
 
 /**
  * Tool definitions are checked here, once at startup. `githubInstall` is unset unless both a GitHub App and dev auth
- * are configured, `vercelConnect` unless dev auth is: those routes are dev-only and fail closed (threat-model rows 5
+ * are configured, `vercelConnect` and `sentryConnect` unless dev auth is: those routes are dev-only and fail closed (threat-model rows 5
  * and 12, revisited by #7).
  */
 export function buildHubDeps(
@@ -90,9 +95,11 @@ export function buildHubDeps(
 ): HubDeps & {
   githubInstall: GithubInstallDeps | undefined;
   vercelConnect: VercelConnectDeps | undefined;
+  sentryConnect: SentryConnectDeps | undefined;
 } {
   const master = env.HUB_MASTER_KEY;
   const vercel = createVercelClient();
+  const sentry = createSentryClient();
   const config = env.GITHUB_APP;
   const github =
     config === undefined
@@ -129,6 +136,18 @@ export function buildHubDeps(
               input,
             ),
         };
+  // POST /sentry/connect, the same way.
+  const sentryConnect: SentryConnectDeps | undefined =
+    devAuth === undefined
+      ? undefined
+      : {
+          authenticator: createDevAuthenticator(devAuth),
+          connectFor: (orgId) => (input) =>
+            connectSentry(
+              { sentry, connects: forOrg(prisma, orgId, { master }).sentryConnects },
+              input,
+            ),
+        };
   // Each caller sees hub_* plus the providers its org has connected and this server can reach.
   // Without a GitHub App, GitHub is unreachable, so its tools and the commit resource are never shown.
   const reachable = reachableProviders(github !== undefined);
@@ -139,6 +158,7 @@ export function buildHubDeps(
       reposFor: (orgId) => forOrg(prisma, orgId, { master }),
       github,
       vercel,
+      sentry,
     }),
     providersFor: createProvidersLookup({
       integrationsFor: (orgId) => forOrg(prisma, orgId, { master }).integrations,
@@ -147,5 +167,6 @@ export function buildHubDeps(
     limiter: createRateLimiter(RATE_LIMIT),
     githubInstall,
     vercelConnect,
+    sentryConnect,
   };
 }

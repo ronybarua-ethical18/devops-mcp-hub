@@ -1,4 +1,4 @@
-// Shared base for the read services' errors (GitHub, Vercel), and the per-call context a tool call passes in.
+// Shared base for the read services' errors (GitHub, Vercel, Sentry), and the per-call context a tool call passes in.
 // The MCP layer maps any HubReadError the same way: fixed message, kind, fix-it hint, optional retry delay.
 
 export class HubReadError extends Error {

@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import {
   createGithubReadService,
+  createSentryReadService,
   createVercelReadService,
   GithubReadError,
   HINTS,
@@ -11,7 +12,7 @@ import {
   type GithubReadService,
 } from "@hub/core";
 import type { IntegrationsRepo, OrgRepositories, ProviderName } from "@hub/db";
-import type { GithubClient, VercelClient } from "@hub/integrations";
+import type { GithubClient, SentryClient, VercelClient } from "@hub/integrations";
 import type { ToolContext } from "@hub/mcp";
 import type { Caller } from "./auth.js";
 
@@ -35,6 +36,8 @@ export interface ContextDeps {
   github: GithubClient | undefined;
   /** Needs no server config: each org's token is stored sealed and revealed per call. */
   vercel: VercelClient;
+  /** Needs no server config either: each org's token, region and organization are stored with its integration. */
+  sentry: SentryClient;
 }
 
 /**
@@ -43,7 +46,7 @@ export interface ContextDeps {
  * stdio, where one context serves the whole session.
  */
 export function createContextFactory(deps: ContextDeps): (caller: Caller) => ToolContext {
-  const { reposFor, github, vercel } = deps;
+  const { reposFor, github, vercel, sentry } = deps;
   return (caller) => {
     const auth = { orgId: caller.orgId, userId: caller.userId };
     const { integrations, connections, credentials } = reposFor(caller.orgId);
@@ -55,6 +58,7 @@ export function createContextFactory(deps: ContextDeps): (caller: Caller) => Too
           ? unconfiguredGithub
           : createGithubReadService({ integrations, connections, github }),
       vercel: createVercelReadService({ integrations, connections, credentials, vercel, actor }),
+      sentry: createSentryReadService({ integrations, connections, credentials, sentry, actor }),
     };
   };
 }
@@ -62,7 +66,7 @@ export function createContextFactory(deps: ContextDeps): (caller: Caller) => Too
 export interface ProvidersLookupDeps {
   /** The org's integrations repo; index.ts passes forOrg(...).integrations. */
   integrationsFor: (orgId: string) => Pick<IntegrationsRepo, "listActive">;
-  /** Providers this server can call at all (Vercel always, GitHub only with a GitHub App). */
+  /** Providers this server can call at all (Vercel and Sentry always, GitHub only with a GitHub App). */
   reachable: ReadonlySet<ProviderName>;
 }
 
