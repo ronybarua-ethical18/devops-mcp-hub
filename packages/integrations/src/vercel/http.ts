@@ -34,6 +34,14 @@ export async function send(
   }
 }
 
+/**
+ * Releases a reply whose body will not be read (a failed status). Without this the connection stays busy until the
+ * body is garbage-collected. Not awaited and never throws: the error for the status is what the caller needs.
+ */
+export function discardBody(response: Response): void {
+  response.body?.cancel().catch(() => undefined);
+}
+
 /** Map a non-2xx response to a VercelError. */
 export function errorForStatus(response: Response): VercelError {
   const { status } = response;

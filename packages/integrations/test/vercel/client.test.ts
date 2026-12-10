@@ -1,7 +1,7 @@
 // Tests for the Vercel client against a fake Vercel (msw): requests, field mapping, error mapping,
 // id checks, build log paging, the line cap, and abort handling. No real Vercel is ever called.
 
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { HttpResponse, http } from "msw";
 import {
   MAX_LOG_LINE_CHARS,
@@ -265,6 +265,50 @@ describe("error mapping", () => {
     );
     expect((await failure(make(50).getDeployment(team, DEPLOYMENT_ID))).kind).toBe("timeout");
   });
+
+  it("times out when the headers arrive but the body stalls", async () => {
+    // fetch is stubbed (not msw): msw's fake socket trips an undici assertion when a streaming body is aborted.
+    // The body errors with the signal's reason when the signal fires, as undici's own body does.
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => {
+      const signal = init?.signal ?? undefined;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"id":'));
+          signal?.addEventListener("abort", () => controller.error(signal.reason));
+        },
+      });
+      return Promise.resolve(
+        new Response(body, { headers: { "content-type": "application/json" } }),
+      );
+    });
+    try {
+      expect((await failure(make(50).getDeployment(team, DEPLOYMENT_ID))).kind).toBe("timeout");
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("cancels the body of a failed reply instead of leaving the connection busy", async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(SECRET_MARKER));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(body, { status: 500 }));
+    try {
+      const error = await failure(make().getDeployment(team, DEPLOYMENT_ID));
+      expect(error.kind).toBe("upstream");
+      expect(cancelled).toBe(true);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
 });
 
 /** Serves `all` like Vercel: since is inclusive, at most `limit` events, oldest first. */
@@ -352,6 +396,38 @@ describe("readBuildLog", () => {
       onPage: (n) => seen.push(n),
     });
     expect(seen).toEqual([1000, 1999, 2500]);
+  });
+
+  it("keeps reading when onPage throws: progress is a courtesy, never a reason to fail", async () => {
+    const counter = { n: 0 };
+    server.use(eventsHandler(events(2500), counter));
+    const log = await make().readBuildLog(personal, DEPLOYMENT_ID, {
+      maxLines: 10_000,
+      onPage: () => {
+        throw new Error("progress sink broke");
+      },
+    });
+    expect(log.lines).toHaveLength(2500);
+    expect(log.truncated).toBe(false);
+    expect(counter.n).toBe(3);
+  });
+
+  it("times out on a later page and stops paging", async () => {
+    const all = events(2500);
+    let calls = 0;
+    server.use(
+      http.get(`${API}/v3/deployments/${DEPLOYMENT_ID}/events`, async ({ request }) => {
+        calls += 1;
+        if (calls === 2) await new Promise((resolve) => setTimeout(resolve, 300));
+        const since = Number(new URL(request.url).searchParams.get("since") ?? "0");
+        return HttpResponse.json(all.filter((e) => e.created >= since).slice(0, 1000));
+      }),
+    );
+    const error = await failure(
+      make(50).readBuildLog(personal, DEPLOYMENT_ID, { maxLines: 10_000 }),
+    );
+    expect(error.kind).toBe("timeout");
+    expect(calls).toBe(2);
   });
 
   it("stops paging when aborted inside onPage", async () => {

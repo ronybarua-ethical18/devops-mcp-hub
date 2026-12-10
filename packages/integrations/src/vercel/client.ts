@@ -2,7 +2,14 @@
 // Checks every id before building a URL, and returns plain typed objects (no raw Vercel bodies).
 
 import { VercelError } from "./errors.js";
-import { DEFAULT_BASE_URL, DEFAULT_TIMEOUT_MS, errorForStatus, readJson, send } from "./http.js";
+import {
+  DEFAULT_BASE_URL,
+  DEFAULT_TIMEOUT_MS,
+  discardBody,
+  errorForStatus,
+  readJson,
+  send,
+} from "./http.js";
 import {
   deploymentListSchema,
   deploymentSchema,
@@ -150,7 +157,11 @@ export function createVercelClient(o: { baseUrl?: string; timeoutMs?: number } =
       timeoutMs,
       signal,
     );
-    if (!response.ok) throw errorForStatus(response);
+    if (!response.ok) {
+      const error = errorForStatus(response);
+      discardBody(response);
+      throw error;
+    }
     return parse(response);
   }
 
@@ -255,7 +266,12 @@ export function createVercelClient(o: { baseUrl?: string; timeoutMs?: number } =
             lineLengths.push(line.length);
           }
         }
-        opts.onPage?.(lines.length);
+        // Progress is a courtesy: a failing progress sink must not fail or stop the read.
+        try {
+          opts.onPage?.(lines.length);
+        } catch {
+          // ignored on purpose
+        }
         const more = events.length >= EVENT_PAGE_SIZE;
         if (lines.length >= opts.maxLines) return done(more);
         if (!more) return done(false);
